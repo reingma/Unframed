@@ -1,0 +1,4 @@
+revision=bec78ccb633eb050691c9db3bee29428256cc7fb
+region=us-east-1 go_memory=512 next_memories=1024,2048
+cold=20 warm=200 hit=200 started=2026-11-28T22:50:10Z
+direct function URL status: 403

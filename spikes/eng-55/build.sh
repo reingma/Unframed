@@ -10,6 +10,6 @@ export GOEXPERIMENT=jsonv2
 if [[ -n "${IMAGE_TAG:-}" ]]; then
   : "${ECR_URL:?set ECR_URL to the ecr_repository_url output}"
   aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
-  docker build --platform linux/amd64 --provenance=false -f spikes/eng-55/Dockerfile -t "$ECR_URL:$IMAGE_TAG" frontend
+  docker build --network=host --platform linux/amd64 --provenance=false -f spikes/eng-55/Dockerfile -t "$ECR_URL:$IMAGE_TAG" frontend
   docker push "$ECR_URL:$IMAGE_TAG"
 fi

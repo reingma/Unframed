@@ -276,6 +276,6 @@ The [Linux development blueprint](../../.devin/blueprint.yaml) owns environment
 initialization and maintenance. [Workflow guidance](../workflow.md#manual-activation-after-merge)
 owns activation and fresh-session verification; this document does not assert
 that a reviewed definition has been activated. The AWS foundation (state
-bucket, hosted zone, image repository, budget, GitHub OIDC provider) is defined
+bucket, hosted zone, image repository, GitHub OIDC provider) is defined
 in [infra/terraform](../../infra/terraform/README.md) and applied by hand; no
 application runs on AWS yet.

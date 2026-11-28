@@ -9,9 +9,9 @@ planning (2026-11-03), amended on [ENG-56](https://linear.app/unframed-blog/issu
 The AWS deployment runs staging and production in one account, with Terraform
 applied locally by Gabriel. Some resources outlive any environment: the state
 bucket, the hosted zone (recreating it changes its nameservers and breaks the
-Cloudflare delegation), the image repository, the budget and the GitHub OIDC
-provider. The first apply ([ENG-61](https://linear.app/unframed-blog/issue/ENG-61))
-put the zone in the production root, where adding staging would have created a
+Cloudflare delegation), the image repository and the GitHub OIDC provider.
+The first apply ([ENG-61](https://linear.app/unframed-blog/issue/ENG-61)) put
+the zone in the production root, where adding staging would have created a
 second zone with conflicting NS records.
 
 ## Decision
@@ -26,6 +26,8 @@ second zone with conflicting NS records.
   delegated to a Route 53 zone with NS records managed by the Cloudflare provider.
 - Everything runs in `us-east-1`, which is cheaper than `sa-east-1`; cache
   misses from Brazil pay the longer round trip ([ENG-55](https://linear.app/unframed-blog/issue/ENG-55) measures it).
+- The billing budget stays a hand-managed console resource: it depends on
+  nothing else, and managing it would put alert addresses in state.
 - Terraform and provider versions are pinned exactly; CI runs `fmt -check`
   and `validate` but never `plan` or `apply`.
 - Rejected: one root with per-environment backend and variable files (the

@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - AWS infrastructure foundation in Terraform: a `bootstrap` root owning the
   state bucket, the `blog.unframedworks.com` hosted zone and its Cloudflare
-  delegation, the `unframed-frontend` ECR repository, the monthly budget and
-  the GitHub OIDC provider, plus staging and production roots calling a shared
+  delegation, the `unframed-frontend` ECR repository and the GitHub OIDC
+  provider, plus staging and production roots calling a shared
   module. Terraform and provider versions are pinned exactly, and CI runs
   `terraform fmt -check` and `validate`.
 

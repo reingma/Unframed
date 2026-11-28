@@ -1,12 +1,17 @@
 // The zone and its delegation moved here from environments/production; the
 // import blocks adopt them without recreation, so the nameservers stay valid.
 locals {
-  blog_ns_record_ids = ["TODO_RECORD_ID_0", "TODO_RECORD_ID_1", "TODO_RECORD_ID_2", "TODO_RECORD_ID_3"]
+  blog_ns_record_ids = [
+    "8564fc6d52bb4a620881c2bc61dccdbc",
+    "056c84ae16dd7cf089fab9b5a17491ff",
+    "3ee385bf9ca4619de887464c9d4ecd30",
+    "4ff9903aeb27f1e2dd0856d8f644a7e4",
+  ]
 }
 
 import {
   to = aws_route53_zone.blog
-  id = "TODO_ZONE_ID"
+  id = "Z02878412XCX0SPB19V4N"
 }
 
 import {

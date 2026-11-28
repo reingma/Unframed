@@ -28,6 +28,20 @@ started=$(($(date +%s) * 1000))
   echo "cold=$COLD warm=$WARM hit=$HIT started=$(date -u +%FT%TZ)"
 } > "$OUT/run.txt"
 
+log() { echo "$(date +%T) $*" >&2; }
+
+# retry reruns a command that fails transiently (e.g. DNS lookups).
+retry() {
+  local n
+  for n in 1 2 3 4 5; do
+    "$@" && return 0
+    log "retry $n/5: $1 ${2:-} failed"
+    sleep $((n * 3))
+  done
+  return 1
+}
+aws() { retry command aws "$@"; }
+
 wait_updated() { aws lambda wait function-updated-v2 --function-name "$1"; }
 
 # set_env forces new execution environments by changing an environment variable.
@@ -39,30 +53,35 @@ set_env() {
 
 invalidate() {
   local id
+  log "invalidating CloudFront (usually 1-5 min)"
   id=$(aws cloudfront create-invalidation --distribution-id "$DIST" --paths '/*' --query Invalidation.Id --output text)
   aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$id"
 }
 
-publish() { backend/bin/spike-publish -content "$1" -bucket "$BUCKET" | tee -a "$OUT/publish.jsonl"; }
+publish() { log "publishing $1"; retry backend/bin/spike-publish -content "$1" -bucket "$BUCKET" | tee -a "$OUT/publish.jsonl"; }
 
 run_workload() {
   local workload=$1 content=$2 path=$3
   publish "$content"
   invalidate
   for mem in 1024 2048; do
+    log "$workload: Next.js memory $mem MB"
     aws lambda update-function-configuration --function-name "$NEXT" --memory-size "$mem" >/dev/null
     wait_updated "$NEXT"
     local label="$workload/next-$mem" url="https://$DOMAIN$path"
     # Cache the page without a query string; cold samples open their
     # connection with this hit, so it never reaches the Lambdas.
-    measure -label "warmup" -url "$url" -n 1
+    measure -label "warmup" -url "$url" -warm-url "$url" -n 0
     for i in $(seq "$COLD"); do
+      log "$label: cold sample $i/$COLD"
       set_env "$GO" "SNAPSHOT_BUCKET=$BUCKET,SPIKE_EPOCH=$label-$i"
       set_env "$NEXT" "BACKEND_LAMBDA_FUNCTION=$GO,SPIKE_EPOCH=$label-$i"
       measure -label "$label/cold" -url "$url" -warm-url "$url" -miss
     done
     measure -label "warmup" -url "$url" -n 5 -miss
+    log "$label: $WARM warm misses"
     measure -label "$label/warm" -url "$url" -n "$WARM" -miss
+    log "$label: $HIT cache hits"
     measure -label "$label/hit" -url "$url" -n "$HIT"
   done
 }
@@ -72,13 +91,14 @@ publish_visible() {
   local tmp marker start
   tmp=$(mktemp -d)
   for i in 1 2 3 4 5; do
+    log "publish-to-visible $i/5"
     rm -rf "$tmp/site" && cp -r examples/site "$tmp/site"
     marker="spike-marker-$(date +%s%N)"
     printf '\n%s\n' "$marker" >> "$tmp/site/Essays/Hello-World.md"
     start=$(date +%s%N)
     publish "$tmp/site" >/dev/null
     invalidate
-    until curl -fsS "https://$DOMAIN/essays/hello-world" | grep -q "$marker"; do sleep 1; done
+    until curl -fsS --retry 3 "https://$DOMAIN/essays/hello-world" | grep -q "$marker"; do sleep 1; done
     echo "{\"label\":\"publish-visible\",\"ms\":$((($(date +%s%N) - start) / 1000000))}" | tee -a "$OUT/publish-visible.jsonl"
   done
   rm -rf "$tmp"

@@ -72,7 +72,7 @@ func runSample(args []string) error {
 	defer f.Close()
 	client := &http.Client{Timeout: 30 * time.Second}
 	if *warmURL != "" {
-		if _, err := measure(client, *warmURL, "warmup"); err != nil {
+		if err := warmUp(client, *warmURL); err != nil {
 			return fmt.Errorf("warm-up: %w", err)
 		}
 	}
@@ -91,6 +91,19 @@ func runSample(args []string) error {
 		}
 	}
 	return nil
+}
+
+// warmUp opens the connection, retrying transient failures such as DNS
+// lookups so that one does not abort a cold sample.
+func warmUp(client *http.Client, target string) error {
+	var err error
+	for attempt := range 5 {
+		if _, err = measure(client, target, "warmup"); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+	}
+	return err
 }
 
 func measure(client *http.Client, target, label string) (sample, error) {

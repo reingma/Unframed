@@ -15,3 +15,9 @@ variable "next_memory" {
   type        = number
   default     = 1024
 }
+
+variable "region" {
+  description = "Region for the Lambdas, ECR repository and snapshot bucket; CloudFront is global"
+  type        = string
+  default     = "us-east-1"
+}

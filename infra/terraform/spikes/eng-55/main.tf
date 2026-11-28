@@ -7,7 +7,7 @@ data "aws_caller_identity" "current" {}
 
 # Snapshot store: the Go Lambda reads the pointer and the snapshot it names.
 resource "aws_s3_bucket" "snapshots" {
-  bucket        = "${local.name}-snapshots-${data.aws_caller_identity.current.account_id}"
+  bucket        = "${local.name}-snapshots-${var.region}-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 }
 
@@ -112,7 +112,7 @@ data "aws_iam_policy_document" "next" {
   }
   statement {
     actions   = ["lambda:InvokeFunction"]
-    resources = ["arn:aws:lambda:us-east-1:${data.aws_caller_identity.current.account_id}:function:${local.name}-go"]
+    resources = ["arn:aws:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:${local.name}-go"]
   }
 }
 

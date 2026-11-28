@@ -10,6 +10,8 @@ tf() {
     exit 1
   }
 }
+AWS_REGION=$(tf region)
+export AWS_REGION AWS_DEFAULT_REGION=$AWS_REGION
 DOMAIN=$(tf distribution_domain)
 DIST=$(tf distribution_id)
 BUCKET=$(tf bucket)
@@ -24,7 +26,7 @@ started=$(($(date +%s) * 1000))
 
 {
   echo "revision=$(git rev-parse HEAD)"
-  echo "region=us-east-1 go_memory=512 next_memories=1024,2048"
+  echo "region=$AWS_REGION go_memory=512 next_memories=1024,2048"
   echo "cold=$COLD warm=$WARM hit=$HIT started=$(date -u +%FT%TZ)"
 } > "$OUT/run.txt"
 

@@ -48,6 +48,13 @@ Send back the results directory (`summary.md`, `samples.jsonl`,
 `publish*.jsonl`, `logs-*.json`, `run.txt`). It holds no secrets: preview
 and admin tokens are unset in the spike.
 
+## Another region
+
+`region` (default `us-east-1`) moves the Lambdas, ECR repository and bucket;
+CloudFront stays global. Destroy the current stack first, then set the region in
+an untracked `terraform.tfvars` (for example `region = "sa-east-1"`) and repeat
+steps 1–4. Changing the region on a live stack would orphan the old resources.
+
 ## What each measurement comes from
 
 | ENG-55 item | Source |

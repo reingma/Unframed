@@ -1,5 +1,5 @@
 provider "aws" {
-  region              = "us-east-1"
+  region              = var.region
   allowed_account_ids = ["171161589135"]
   default_tags {
     tags = {

@@ -9,7 +9,8 @@ export GOEXPERIMENT=jsonv2
 (cd backend && go build -o bin/spike-publish ./cmd/spike-publish && go build -o bin/spike-measure ./cmd/spike-measure)
 if [[ -n "${IMAGE_TAG:-}" ]]; then
   : "${ECR_URL:?set ECR_URL to the ecr_repository_url output}"
-  aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
+  region=${ECR_URL#*.dkr.ecr.}; region=${region%%.*}
+  aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
   docker build --network=host --platform linux/amd64 --provenance=false -f spikes/eng-55/Dockerfile -t "$ECR_URL:$IMAGE_TAG" frontend
   docker push "$ECR_URL:$IMAGE_TAG"
 fi

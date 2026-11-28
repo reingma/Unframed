@@ -1,5 +1,6 @@
 import "server-only";
 
+import { headers } from "next/headers";
 import { cache } from "react";
 import type { z } from "zod";
 
@@ -75,26 +76,106 @@ function fail(
 
 type Fetched = { status: 200 | 404; body: unknown; id: string };
 
-// fetchJSON fetches a Go route without caching. Only 200 and 404 are
-// expected answers; anything else is a failure.
-async function fetchJSON(path: string, logPath: string): Promise<Fetched> {
-  const id = requestId();
-  let response: Response;
-  try {
+type Sent = { status: number; text: () => Promise<string> };
+
+// ENG-55 spike: BACKEND_LAMBDA_FUNCTION selects a Lambda Invoke transport
+// that sends the request in the Function URL event shape.
+async function send(path: string, id: string): Promise<Sent> {
+  const fn = process.env.BACKEND_LAMBDA_FUNCTION;
+  if (!fn) {
     const baseUrl = process.env.BACKEND_URL || "http://127.0.0.1:8080";
-    response = await fetch(new URL(path, baseUrl), {
+    const response = await fetch(new URL(path, baseUrl), {
       cache: "no-store",
       headers: { [REQUEST_ID_HEADER]: id },
       signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
+    return { status: response.status, text: () => response.text() };
+  }
+  const { InvokeCommand } = await import("@aws-sdk/client-lambda");
+  const url = new URL(path, "http://go");
+  const event = {
+    version: "2.0",
+    rawPath: url.pathname,
+    rawQueryString: url.search.slice(1),
+    headers: { "x-request-id": id },
+    requestContext: { http: { method: "GET", path: url.pathname } },
+    isBase64Encoded: false,
+  };
+  const result = await (
+    await lambdaClient()
+  ).send(
+    new InvokeCommand({
+      FunctionName: fn,
+      Payload: new TextEncoder().encode(JSON.stringify(event)),
+    }),
+    { abortSignal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) },
+  );
+  if (result.FunctionError) throw new Error(result.FunctionError);
+  const response = JSON.parse(new TextDecoder().decode(result.Payload)) as {
+    statusCode: number;
+    body?: string;
+  };
+  return { status: response.statusCode, text: async () => response.body ?? "" };
+}
+
+let client: Promise<import("@aws-sdk/client-lambda").LambdaClient> | undefined;
+function lambdaClient() {
+  client ??= import("@aws-sdk/client-lambda").then(
+    ({ LambdaClient }) => new LambdaClient({}),
+  );
+  return client;
+}
+
+// incoming returns the viewer's X-Request-ID and CloudFront's request ID,
+// logged next to the backend request ID so the spike can join client, edge,
+// Next.js and Go timings.
+async function incoming(): Promise<{ client?: string; cf?: string }> {
+  try {
+    const h = await headers();
+    return {
+      client: h.get(REQUEST_ID_HEADER) ?? undefined,
+      cf: h.get("x-amz-cf-id") ?? undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+// fetchJSON fetches a Go route without caching. Only 200 and 404 are
+// expected answers; anything else is a failure.
+async function fetchJSON(path: string, logPath: string): Promise<Fetched> {
+  const id = requestId();
+  const started = performance.now();
+  let response: Sent;
+  try {
+    response = await send(path, id);
   } catch (error) {
     throw fail("unavailable", logPath, id, (error as Error)?.name);
+  }
+  if (process.env.BACKEND_LAMBDA_FUNCTION) {
+    const viewer = await incoming();
+    console.info(
+      JSON.stringify({
+        level: "info",
+        msg: "backend call",
+        request_id: id,
+        client_request_id: viewer.client,
+        cf_id: viewer.cf,
+        path: logPath,
+        status: response.status,
+        duration_ms: Math.round((performance.now() - started) * 10) / 10,
+      }),
+    );
   }
   if (response.status !== 200 && response.status !== 404) {
     throw fail("http-status", logPath, id, response.status);
   }
   try {
-    return { status: response.status, body: await response.json(), id };
+    return {
+      status: response.status,
+      body: JSON.parse(await response.text()),
+      id,
+    };
   } catch {
     throw fail("invalid-json", logPath, id);
   }

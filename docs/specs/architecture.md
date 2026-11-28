@@ -101,7 +101,9 @@ and future rendering boundary.
   external responses. Internal components do not need Zod wrappers; Go retains
   backend validation responsibility.
 - [frontend/e2e](../../frontend/e2e) contains production integration tests.
-- [infra/terraform](../../infra/terraform/README.md) contains guidance only.
+- [infra/terraform](../../infra/terraform/README.md) owns the AWS Terraform: a
+  `bootstrap` root for account-wide resources and one root per environment
+  calling a shared module ([ADR 0009](../decisions/0009-terraform-roots-and-environments.md)).
 - [.agents/skills](../../.agents/skills) contains repository-local methods and
   isolated examples, not another application module.
 
@@ -273,5 +275,7 @@ installation or automatic issue execution are configured.
 The [Linux development blueprint](../../.devin/blueprint.yaml) owns environment
 initialization and maintenance. [Workflow guidance](../workflow.md#manual-activation-after-merge)
 owns activation and fresh-session verification; this document does not assert
-that a reviewed definition has been activated. No cloud resources, Terraform
-providers or state configuration have been created.
+that a reviewed definition has been activated. The AWS foundation (state
+bucket, hosted zone, image repository, budget, GitHub OIDC provider) is defined
+in [infra/terraform](../../infra/terraform/README.md) and applied by hand; no
+application runs on AWS yet.

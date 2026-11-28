@@ -1,0 +1,2 @@
+// Copy to terraform.tfvars (gitignored) or export TF_VAR_budget_alert_emails.
+budget_alert_emails = ["you@example.com"]

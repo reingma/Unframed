@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf test test-backend test-frontend test-skills build build-backend build-frontend test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -34,6 +34,15 @@ check-skills:
 
 check-perf: perf-build
 	backend/bin/perf validate
+
+TERRAFORM_ROOTS := infra/terraform/bootstrap infra/terraform/environments/production infra/terraform/environments/staging
+
+check-terraform:
+	terraform fmt -check -recursive infra/terraform
+	for root in $(TERRAFORM_ROOTS); do \
+		grep -q 'required_version = "'"$$(cat infra/terraform/.terraform-version)"'"' $$root/versions.tf || { echo "$$root: required_version differs from infra/terraform/.terraform-version"; exit 1; }; \
+		terraform -chdir=$$root init -backend=false -input=false -lockfile=readonly >/dev/null && terraform -chdir=$$root validate -no-color || exit 1; \
+	done
 
 test: test-backend test-frontend test-skills
 

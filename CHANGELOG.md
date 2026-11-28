@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- AWS infrastructure foundation in Terraform: a `bootstrap` root owning the
+  state bucket, the `blog.unframedworks.com` hosted zone and its Cloudflare
+  delegation, the `unframed-frontend` ECR repository and the GitHub OIDC
+  provider, plus staging and production roots calling a shared
+  module. Terraform and provider versions are pinned exactly, and CI runs
+  `terraform fmt -check` and `validate`.
+
 - Stable URLs: articles and directories list former paths under `aliases`, and
   the public site answers them with a permanent 308 redirect to the current
   path, keeping the suffix below a directory alias and following chains of

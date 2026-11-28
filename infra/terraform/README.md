@@ -1,0 +1,50 @@
+# Infrastructure
+
+Terraform for the AWS deployment. [ADR 0009](../../docs/decisions/0009-terraform-roots-and-environments.md)
+records why it is laid out this way. Everything runs in `us-east-1` in one AWS
+account; the CloudFront certificate also lives there.
+
+| Directory | Owns | State key |
+| --- | --- | --- |
+| [bootstrap](bootstrap) | State bucket, `blog.unframedworks.com` hosted zone and its Cloudflare NS delegation, ECR repository `unframed-frontend`, GitHub OIDC provider. Never destroyed. | `bootstrap/terraform.tfstate` |
+| [environments/production](environments/production) | Production, served at `blog.unframedworks.com` | `blog/production/terraform.tfstate` |
+| [environments/staging](environments/staging) | Staging, served at `staging.blog.unframedworks.com` | `blog/staging/terraform.tfstate` |
+| [modules/blog](modules/blog) | Per-environment resources, shared by both environments | — |
+
+Environments find the zone and the ECR repository by name, so bootstrap must
+be applied first. The Terraform version is pinned in [.terraform-version](.terraform-version)
+and in each root's `versions.tf`; provider versions are pinned exactly and
+locked in each root's `.terraform.lock.hcl`.
+
+## Running Terraform
+
+Terraform runs on Gabriel's machine with short-lived IAM Identity Center
+credentials; CI only checks formatting and validity (`make check-terraform`).
+The repository [.envrc](../../.envrc) selects the SSO profile and region and
+loads the Cloudflare token from the system keyring.
+
+```sh
+aws sso login --profile unframed-production
+terraform -chdir=infra/terraform/environments/staging init
+terraform -chdir=infra/terraform/environments/staging plan -out=staging.tfplan
+terraform -chdir=infra/terraform/environments/staging apply staging.tfplan
+```
+
+Review every plan before applying it. Never commit state, plans or real
+variable values. The monthly budget and its alerts stay managed by hand in the
+AWS console.
+
+## Creating the state bucket from scratch
+
+Only for a new account: the bootstrap backend points at the bucket it creates.
+
+1. Comment out `bootstrap/backend.tf`, then `init` and `apply` with local state.
+2. Restore the backend and run `terraform init -migrate-state`.
+3. Delete the local `terraform.tfstate` once the bucket holds the state.
+
+## History
+
+The production root first created the zone and its NS records. Bootstrap
+adopted them with `import` blocks and production dropped them with `removed`
+blocks (`destroy = false`), so the nameservers never changed. Both blocks were
+deleted once applied; use the same pattern for any later move between roots.

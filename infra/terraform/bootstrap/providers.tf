@@ -4,8 +4,10 @@ provider "aws" {
   default_tags {
     tags = {
       Project     = "Unframed"
-      Environment = "Production"
+      Environment = "Shared"
       ManagedBy   = "Terraform"
     }
   }
 }
+
+provider "cloudflare" {}

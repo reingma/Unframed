@@ -9,4 +9,3 @@ provider "aws" {
     }
   }
 }
-provider "cloudflare" {}

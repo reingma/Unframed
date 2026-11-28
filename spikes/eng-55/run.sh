@@ -4,7 +4,12 @@
 # Writes raw samples, publish timings and CloudWatch logs to $OUT.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-tf() { terraform -chdir=infra/terraform/spikes/eng-55 output -raw "$1"; }
+tf() {
+  terraform -chdir=infra/terraform/spikes/eng-55 output -raw "$1" 2>/dev/null || {
+    echo "run.sh: output $1 is missing; apply with -var image_tag=<pushed tag> first (README step 3)" >&2
+    exit 1
+  }
+}
 DOMAIN=$(tf distribution_domain) DIST=$(tf distribution_id) BUCKET=$(tf bucket)
 NEXT=$(tf next_function) GO=$(tf go_function)
 OUT=${OUT:-spikes/eng-55/results/$(date -u +%Y%m%dT%H%M%S)}

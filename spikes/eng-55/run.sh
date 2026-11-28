@@ -10,8 +10,11 @@ tf() {
     exit 1
   }
 }
-DOMAIN=$(tf distribution_domain) DIST=$(tf distribution_id) BUCKET=$(tf bucket)
-NEXT=$(tf next_function) GO=$(tf go_function)
+DOMAIN=$(tf distribution_domain)
+DIST=$(tf distribution_id)
+BUCKET=$(tf bucket)
+NEXT=$(tf next_function)
+GO=$(tf go_function)
 OUT=${OUT:-spikes/eng-55/results/$(date -u +%Y%m%dT%H%M%S)}
 COLD=${COLD:-20} WARM=${WARM:-200} HIT=${HIT:-200}
 mkdir -p "$OUT"

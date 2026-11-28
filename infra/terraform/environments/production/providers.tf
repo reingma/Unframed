@@ -9,6 +9,3 @@ provider "aws" {
     }
   }
 }
-
-// Needed only until removed.tf has been applied and deleted.
-provider "cloudflare" {}

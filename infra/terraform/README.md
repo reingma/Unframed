@@ -38,21 +38,13 @@ AWS console.
 
 Only for a new account: the bootstrap backend points at the bucket it creates.
 
-1. Comment out `bootstrap/backend.tf` and remove any `import` blocks, which
-   refer to resources in the existing account. Then `init` and `apply` with local state.
+1. Comment out `bootstrap/backend.tf`, then `init` and `apply` with local state.
 2. Restore the backend and run `terraform init -migrate-state`.
 3. Delete the local `terraform.tfstate` once the bucket holds the state.
 
-## Moving the zone into bootstrap (one time)
+## History
 
-The zone and its NS records were first created by the production root. Bootstrap
-adopts them with `import` blocks and production forgets them with `removed`
-blocks, so nothing is recreated and the nameservers stay the same.
-
-1. Bootstrap: `init` and `plan`. The plan must show the zone, the four NS
-   records as imports with no replacement, plus the new ECR
-   repository and OIDC provider. Apply it.
-2. Production: `init` in the new directory and `plan`. It must show only the
-   zone and NS records leaving state, with nothing destroyed. Apply it.
-3. In a follow-up commit, delete `environments/production/removed.tf`, the
-   Cloudflare provider from production, and the `import` blocks from bootstrap.
+The production root first created the zone and its NS records. Bootstrap
+adopted them with `import` blocks and production dropped them with `removed`
+blocks (`destroy = false`), so the nameservers never changed. Both blocks were
+deleted once applied; use the same pattern for any later move between roots.

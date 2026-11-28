@@ -38,7 +38,8 @@ AWS console.
 
 Only for a new account: the bootstrap backend points at the bucket it creates.
 
-1. Comment out `bootstrap/backend.tf`, then `init` and `apply` with local state.
+1. Comment out `bootstrap/backend.tf` and remove any `import` blocks, which
+   refer to resources in the existing account. Then `init` and `apply` with local state.
 2. Restore the backend and run `terraform init -migrate-state`.
 3. Delete the local `terraform.tfstate` once the bucket holds the state.
 

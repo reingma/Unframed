@@ -4,8 +4,13 @@ data "aws_route53_zone" "blog" {
 }
 
 data "aws_ecr_repository" "frontend" {
-  provider = aws.us_east_1
-  name     = "unframed-frontend"
+  name = "unframed-frontend"
+}
+
+variable "initial_image_tag" {
+  description = "Next.js image tag for the function's first create (make push-frontend)"
+  type        = string
+  default     = null
 }
 
 module "blog" {
@@ -16,4 +21,5 @@ module "blog" {
   zone_id                 = data.aws_route53_zone.blog.zone_id
   frontend_repository_url = data.aws_ecr_repository.frontend.repository_url
   token_version           = 1
+  initial_image_tag       = var.initial_image_tag
 }

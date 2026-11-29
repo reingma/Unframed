@@ -21,3 +21,13 @@ output "snapshot_bucket" {
   description = "Bucket holding current.json and the immutable snapshots"
   value       = aws_s3_bucket.snapshots.id
 }
+
+output "frontend_function_name" {
+  description = "Next.js Lambda name, the target of make deploy-frontend"
+  value       = aws_lambda_function.frontend.function_name
+}
+
+output "frontend_function_url" {
+  description = "IAM-auth Function URL of the Next.js Lambda, CloudFront's origin"
+  value       = aws_lambda_function_url.frontend.function_url
+}

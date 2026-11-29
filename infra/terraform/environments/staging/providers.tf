@@ -11,7 +11,7 @@ provider "aws" {
   }
 }
 
-# CloudFront's certificate, and the ECR repository until it moves, are in us-east-1.
+# CloudFront's certificate is in us-east-1 (ENG-59).
 provider "aws" {
   alias               = "us_east_1"
   region              = "us-east-1"

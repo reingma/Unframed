@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go publish-snapshot test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go push-frontend deploy-frontend publish-snapshot test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -77,6 +77,28 @@ deploy-go: build-lambda
 	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-backend \
 		--zip-file fileb://backend/bin/lambda/bootstrap.zip --query 'join(` `, [FunctionName, CodeSha256])' --output text
 	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-backend
+
+# The Next.js image is tagged with the commit, so the worktree must be clean.
+# Staging pushes it; production reuses the same tag.
+FRONTEND_TAG ?= $(shell git rev-parse --short=12 HEAD)
+FRONTEND_REPOSITORY = $$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$(APP_REGION).amazonaws.com/unframed-frontend
+
+push-frontend:
+	@git diff --quiet HEAD -- frontend || { echo "commit the frontend changes first"; exit 1; }
+	@repo=$(FRONTEND_REPOSITORY); \
+	if aws ecr describe-images --region $(APP_REGION) --repository-name unframed-frontend --image-ids imageTag=$(FRONTEND_TAG) >/dev/null 2>&1; then \
+		echo "$$repo:$(FRONTEND_TAG) already pushed"; \
+	else \
+		aws ecr get-login-password --region $(APP_REGION) | docker login --username AWS --password-stdin $${repo%%/*} && \
+		docker build --network=host --platform linux/amd64 --provenance=false -t $$repo:$(FRONTEND_TAG) frontend && \
+		docker push $$repo:$(FRONTEND_TAG); \
+	fi
+
+deploy-frontend: push-frontend
+	$(ENV_CHECK)
+	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-frontend \
+		--image-uri $(FRONTEND_REPOSITORY):$(FRONTEND_TAG) --query 'join(` `, [FunctionName, CodeSha256])' --output text
+	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-frontend
 
 publish-snapshot:
 	$(ENV_CHECK)

@@ -1,4 +1,6 @@
+# Lambda pulls images only from its own region, sa-east-1 (ADR 0010).
 resource "aws_ecr_repository" "frontend" {
+  region               = "sa-east-1"
   name                 = "unframed-frontend"
   image_tag_mutability = "IMMUTABLE"
 
@@ -12,6 +14,7 @@ resource "aws_ecr_repository" "frontend" {
 }
 
 resource "aws_ecr_lifecycle_policy" "frontend" {
+  region     = aws_ecr_repository.frontend.region
   repository = aws_ecr_repository.frontend.name
 
   policy = jsonencode({

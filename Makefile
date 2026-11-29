@@ -84,7 +84,7 @@ FRONTEND_TAG ?= $(shell git rev-parse --short=12 HEAD)
 FRONTEND_REPOSITORY = $$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$(APP_REGION).amazonaws.com/unframed-frontend
 
 push-frontend:
-	@git diff --quiet HEAD -- frontend || { echo "commit the frontend changes first"; exit 1; }
+	@test -z "$$(git status --porcelain -- frontend)" || { echo "commit or remove the frontend changes first"; exit 1; }
 	@repo=$(FRONTEND_REPOSITORY); \
 	if aws ecr describe-images --region $(APP_REGION) --repository-name unframed-frontend --image-ids imageTag=$(FRONTEND_TAG) >/dev/null 2>&1; then \
 		echo "$$repo:$(FRONTEND_TAG) already pushed"; \

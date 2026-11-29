@@ -51,14 +51,9 @@ func initialize(ctx context.Context, logger *slog.Logger) (func(context.Context,
 	if err != nil {
 		return nil, fmt.Errorf("load AWS config: %w", err)
 	}
-	params := ssm.NewFromConfig(cfg)
-	preview, err := loadToken(ctx, params, os.Getenv("PREVIEW_TOKEN_PARAMETER"))
+	preview, admin, err := loadTokens(ctx, ssm.NewFromConfig(cfg), os.Getenv("PREVIEW_TOKEN_PARAMETER"), os.Getenv("ADMIN_TOKEN_PARAMETER"))
 	if err != nil {
-		return nil, fmt.Errorf("preview token: %w", err)
-	}
-	admin, err := loadToken(ctx, params, os.Getenv("ADMIN_TOKEN_PARAMETER"))
-	if err != nil {
-		return nil, fmt.Errorf("admin token: %w", err)
+		return nil, err
 	}
 	logger.Info("lambda configured", "preview", preview, "admin", admin)
 
@@ -69,21 +64,45 @@ func initialize(ctx context.Context, logger *slog.Logger) (func(context.Context,
 	return serve(store, routes, logger), nil
 }
 
-// loadToken reads a SecureString parameter. An unnamed or missing parameter
-// is the zero Token, which disables what it gates.
-func loadToken(ctx context.Context, params parameterGetter, name string) (api.Token, error) {
+// loadTokens reads the SecureString token parameters. An unnamed or missing
+// parameter is the zero Token, which disables what it gates. As on the local
+// server, the two tokens must differ.
+func loadTokens(ctx context.Context, params parameterGetter, previewName, adminName string) (api.Token, api.Token, error) {
+	preview, err := loadParameter(ctx, params, previewName)
+	if err != nil {
+		return api.Token{}, api.Token{}, fmt.Errorf("preview token: %w", err)
+	}
+	admin, err := loadParameter(ctx, params, adminName)
+	if err != nil {
+		return api.Token{}, api.Token{}, fmt.Errorf("admin token: %w", err)
+	}
+	previewToken, err := api.ParseToken(preview)
+	if err != nil {
+		return api.Token{}, api.Token{}, fmt.Errorf("preview token: %w", err)
+	}
+	adminToken, err := api.ParseToken(admin)
+	if err != nil {
+		return api.Token{}, api.Token{}, fmt.Errorf("admin token: %w", err)
+	}
+	if preview != "" && preview == admin {
+		return api.Token{}, api.Token{}, errors.New("preview and admin tokens must differ")
+	}
+	return previewToken, adminToken, nil
+}
+
+func loadParameter(ctx context.Context, params parameterGetter, name string) (string, error) {
 	if name == "" {
-		return api.Token{}, nil
+		return "", nil
 	}
 	out, err := params.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name), WithDecryption: aws.Bool(true)})
 	var missing *ssmtypes.ParameterNotFound
 	if errors.As(err, &missing) {
-		return api.Token{}, nil
+		return "", nil
 	}
 	if err != nil {
-		return api.Token{}, fmt.Errorf("get parameter %s: %w", name, err)
+		return "", fmt.Errorf("get parameter %s: %w", name, err)
 	}
-	return api.ParseToken(aws.ToString(out.Parameter.Value))
+	return aws.ToString(out.Parameter.Value), nil
 }
 
 type refresher interface {

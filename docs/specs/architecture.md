@@ -87,12 +87,13 @@ and future rendering boundary.
   [snapshot](../../backend/internal/snapshot/artifact.go)) and then flips the
   `current.json` pointer. `Store` implements `Snapshots`: every request makes a
   conditional GET of the pointer, the artifact loads only when the pointer's
-  ETag changes, and any failure keeps the last good snapshot.
+  ETag changes, and any failure keeps the last good snapshot. On Lambda the
+  check and any reload get at most 2 seconds per request.
 - [backend/internal/lambdaurl](../../backend/internal/lambdaurl/lambdaurl.go)
   serves Lambda Function URL events with any `http.Handler`.
   [backend/cmd/lambda](../../backend/cmd/lambda/main.go) runs the same router
   as the Go Lambda: it reads the preview and admin tokens from SSM at cold
-  start, answers 503 until a snapshot has loaded, and logs each invoke with the
+  start, refuses equal tokens, answers 503 until a snapshot has loaded, and logs each invoke with the
   Lambda and correlation request IDs. Admin reload answers 503 there until the
   build Lambda exists. [backend/cmd/publish](../../backend/cmd/publish/main.go)
   builds a content directory and publishes it.

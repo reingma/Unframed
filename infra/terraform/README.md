@@ -52,9 +52,9 @@ parameters, `/unframed/<env>/preview-token` and `/unframed/<env>/admin-token`,
 so neither state nor plans contain them. The Lambda reads them at cold start.
 Read one with `aws ssm get-parameter --region sa-east-1 --with-decryption
 --name /unframed/staging/preview-token --query Parameter.Value --output text`.
-To rotate both, increment the module's `token_version`; the same apply
-replaces running instances. Terraform does not detect a value changed outside
-it.
+To rotate both, increment `token_version` in that environment's `main.tf`;
+the apply replaces running instances. Terraform does not detect a value
+changed outside it.
 
 ## Creating the state bucket from scratch
 

@@ -26,7 +26,6 @@ variable "frontend_repository_url" {
 variable "token_version" {
   description = "Version of the generated preview and admin tokens; increment to rotate both"
   type        = number
-  default     = 1
 }
 
 variable "log_retention_days" {

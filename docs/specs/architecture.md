@@ -248,7 +248,9 @@ records why:
   all its Go requests.
 - Preview pages send `noindex, nofollow` and `no-referrer`, and their links
   stay under the preview prefix. A top-level content item with the slug
-  `preview` is unreachable on the public site; Go does not reject it yet.
+  `preview` is unreachable on the public site, and neither is a published
+  path or alias `/admin/reload`, which the reload route answers; Go does not
+  reject either yet.
 
 Remote event delivery,
 appearance configuration beyond the theme, S3 or other content providers,

@@ -69,6 +69,10 @@ BACKEND_ADDR=127.0.0.1:8081 CONTENT_ROOT=perf/content ./backend/bin/server
 PERF_MACHINE=<label> make perf-run
 ```
 
+`PERF_MACHINE=<label> make perf-measure TAG=ENG-<n>` does all of this in one
+terminal: it starts both servers, runs `make perf-run` and `make perf-record`,
+stops the servers and commits only the new record. Add `PUSH=1` to push it.
+
 `make perf-run` builds the backend, the frontend and the perf tool. It first
 runs `backend/bin/perf content-hash`, which refuses a worktree with
 uncommitted or untracked changes outside `perf/history/` (gitignored files

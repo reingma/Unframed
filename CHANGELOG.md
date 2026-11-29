@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest and a warm page makes one Go call. `POST /admin/reload` forwards to
   Go. The ECR repository moves to `sa-east-1`.
 
+- `make perf-measure TAG=ENG-<n>` runs the whole designated-machine
+  measurement in one terminal and commits the new `perf/history` record.
+
 - Go Lambda serving the content API from S3 snapshots: builds publish an
   immutable, versioned artifact and then flip a `current.json` pointer
   (`make publish-snapshot`); the Lambda checks the pointer with a conditional

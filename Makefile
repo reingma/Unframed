@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go push-frontend deploy-frontend publish-snapshot test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go push-frontend deploy-frontend publish-snapshot test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -141,6 +141,9 @@ perf-content: perf-build
 
 perf-record: perf-build
 	backend/bin/perf compress --tag $(TAG)
+
+perf-measure:
+	perf/measure.sh $(TAG) $(if $(PUSH),--push)
 
 perf-locate: perf-build
 	backend/bin/perf locate $(RECORD)

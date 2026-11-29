@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go publish-snapshot test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -62,6 +62,27 @@ build-backend:
 
 build-frontend:
 	cd frontend && npm run build
+
+# The Go Lambda and its snapshot bucket run in sa-east-1 (ADR 0010). These
+# targets use Gabriel's AWS credentials; ENG-60 moves deploy-go to CI.
+APP_REGION := sa-east-1
+ENV_CHECK = @test -n "$(filter staging production,$(ENV))" || { echo "set ENV=staging or ENV=production"; exit 1; }
+
+build-lambda:
+	cd backend && GOEXPERIMENT=jsonv2 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -trimpath -o bin/lambda/bootstrap ./cmd/lambda
+	cd backend/bin/lambda && rm -f bootstrap.zip && zip -q bootstrap.zip bootstrap
+
+deploy-go: build-lambda
+	$(ENV_CHECK)
+	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-backend \
+		--zip-file fileb://backend/bin/lambda/bootstrap.zip --query 'join(` `, [FunctionName, CodeSha256])' --output text
+	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-backend
+
+publish-snapshot:
+	$(ENV_CHECK)
+	@test -n "$(CONTENT)" || { echo "set CONTENT to the content directory"; exit 1; }
+	cd backend && AWS_REGION=$(APP_REGION) GOEXPERIMENT=jsonv2 go run ./cmd/publish -content $(abspath $(CONTENT)) \
+		-bucket unframed-$(ENV)-snapshots-$$(aws sts get-caller-identity --query Account --output text)
 
 test-e2e: build
 	cd frontend && npm run test:e2e

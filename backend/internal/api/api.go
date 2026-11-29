@@ -35,6 +35,9 @@ type Snapshots interface {
 // response, following the nginx convention.
 const StatusClientClosedRequest = 499
 
+// ErrReloadUnavailable reports that this deployment cannot run reloads yet.
+var ErrReloadUnavailable = errors.New("reload not available")
+
 // Reloader runs reloads and reports the latest build outcome.
 type Reloader interface {
 	Reload(ctx context.Context) (rebuild.Outcome, error)
@@ -229,6 +232,8 @@ func (h *Handler) Reload(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	outcome, err := h.rebuilds.Reload(ctx)
 	switch {
+	case errors.Is(err, ErrReloadUnavailable):
+		h.writeJSON(w, r, http.StatusServiceUnavailable, errorBody{Error: "reload not available"})
 	case errors.Is(err, rebuild.ErrStopped):
 		h.writeJSON(w, r, http.StatusServiceUnavailable, errorBody{Error: "server shutting down"})
 	case errors.Is(err, rebuild.ErrBuildFailed):

@@ -3,6 +3,7 @@ package router_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json/v2"
 	"log/slog"
 	"net/http"
@@ -12,10 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-lambda-go/events"
+
 	"github.com/reingma/Unframed/backend/internal/api"
 	"github.com/reingma/Unframed/backend/internal/build"
 	"github.com/reingma/Unframed/backend/internal/content/contenttest"
 	"github.com/reingma/Unframed/backend/internal/document"
+	"github.com/reingma/Unframed/backend/internal/lambdaurl"
 	"github.com/reingma/Unframed/backend/internal/publish"
 	"github.com/reingma/Unframed/backend/internal/rebuild"
 	"github.com/reingma/Unframed/backend/internal/router"
@@ -116,8 +120,32 @@ func (s *server) do(t *testing.T, method, target string, header http.Header) *ht
 			req.Header.Add(k, v)
 		}
 	}
+	return serveViaLambda(req, s.handler)
+}
+
+// serveViaLambda runs req through the Lambda Function URL adapter, so every
+// router test also proves the adapter preserves the handler's behavior.
+func serveViaLambda(req *http.Request, handler http.Handler) *httptest.ResponseRecorder {
+	event := events.LambdaFunctionURLRequest{
+		RawPath:        req.URL.EscapedPath(),
+		RawQueryString: req.URL.RawQuery,
+		Headers:        map[string]string{},
+	}
+	event.RequestContext.HTTP.Method = req.Method
+	for k, v := range req.Header {
+		event.Headers[k] = strings.Join(v, ",")
+	}
+	resp := lambdaurl.Serve(req.Context(), handler, event)
 	rec := httptest.NewRecorder()
-	s.handler.ServeHTTP(rec, req)
+	for k, v := range resp.Headers {
+		rec.Header().Set(k, v)
+	}
+	rec.WriteHeader(resp.StatusCode)
+	body := []byte(resp.Body)
+	if resp.IsBase64Encoded {
+		body, _ = base64.StdEncoding.DecodeString(resp.Body)
+	}
+	rec.Write(body)
 	return rec
 }
 

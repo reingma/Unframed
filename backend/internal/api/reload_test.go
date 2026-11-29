@@ -28,6 +28,7 @@ func TestReloadStatusIsLogged(t *testing.T) {
 		err    error
 		status int
 	}{
+		{ErrReloadUnavailable, http.StatusServiceUnavailable},
 		{fmt.Errorf("%w: %w", rebuild.ErrStopped, context.Canceled), http.StatusServiceUnavailable},
 		{context.Canceled, StatusClientClosedRequest},
 		{context.DeadlineExceeded, http.StatusGatewayTimeout},

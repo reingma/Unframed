@@ -1,7 +1,9 @@
 # 0006 — Snapshot serving and rebuilds
 
 Status: accepted in [ENG-36](https://linear.app/unframed-blog/issue/ENG-36) planning;
-implemented under ENG-36.
+implemented under ENG-36. On AWS, watching and in-process rebuilds are
+superseded by [ADR 0010](0010-production-snapshot-serving-on-lambda.md);
+the local server still follows this record.
 
 ## Context
 

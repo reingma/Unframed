@@ -3,8 +3,9 @@
 Terraform for the AWS deployment. [ADR 0009](../../docs/decisions/0009-terraform-roots-and-environments.md)
 records why it is laid out this way. Everything runs in one AWS account.
 Application resources run in `sa-east-1`; the state bucket, the CloudFront
-certificate and, until ENG-58 moves it, the ECR repository are in `us-east-1`
-([ADR 0010](../../docs/decisions/0010-production-snapshot-serving-on-lambda.md)).
+certificate are in `us-east-1`
+([ADR 0010](../../docs/decisions/0010-production-snapshot-serving-on-lambda.md),
+[ADR 0011](../../docs/decisions/0011-nextjs-on-lambda.md)).
 
 | Directory | Owns | State key |
 | --- | --- | --- |
@@ -55,6 +56,24 @@ Read one with `aws ssm get-parameter --region sa-east-1 --with-decryption
 To rotate both, increment `token_version` in that environment's `main.tf`;
 the apply replaces running instances. Terraform does not detect a value
 changed outside it.
+
+## Shipping the Next.js Lambda
+
+`unframed-<env>-frontend` is created from an image, so push one before the
+environment's first apply, from a clean worktree:
+
+```sh
+make push-frontend                                   # builds x86_64, tags it with the commit, prints nothing new if pushed
+terraform -chdir=infra/terraform/environments/staging apply -var initial_image_tag=$(git rev-parse --short=12 HEAD)
+make deploy-frontend ENV=staging                     # later releases: push, then update-function-code
+```
+
+Terraform ignores the image after creation. Production reuses the tag staging
+tested: `make deploy-frontend ENV=production` at the same commit pushes
+nothing. The Function URL takes only SigV4-signed requests; until CloudFront
+(ENG-59), smoke-test with
+`curl --aws-sigv4 "aws:amz:sa-east-1:lambda" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" "$(terraform -chdir=infra/terraform/environments/staging output -raw frontend_function_url)"`
+(add `-H "x-amz-security-token: $AWS_SESSION_TOKEN"` for temporary credentials).
 
 ## Creating the state bucket from scratch
 

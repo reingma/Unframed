@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Next.js on Lambda: a Lambda Web Adapter container (x86_64, 2048 MB, 15 s,
+  buffered) behind an `AWS_IAM` Function URL, created by Terraform from
+  `initial_image_tag` and shipped with `make deploy-frontend`; its role may
+  invoke only the environment's Go Lambda. With `BACKEND_FUNCTION_NAME` set,
+  Next.js calls Go through Lambda Invoke instead of `BACKEND_URL`. Go names the
+  serving build in an `X-Build-ID` header, so each Next.js instance caches the
+  manifest and a warm page makes one Go call. `POST /admin/reload` forwards to
+  Go. The ECR repository moves to `sa-east-1`.
+
 - Go Lambda serving the content API from S3 snapshots: builds publish an
   immutable, versioned artifact and then flip a `current.json` pointer
   (`make publish-snapshot`); the Lambda checks the pointer with a conditional

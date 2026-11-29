@@ -105,6 +105,11 @@ func loadParameter(ctx context.Context, params parameterGetter, name string) (st
 	return aws.ToString(out.Parameter.Value), nil
 }
 
+// refreshTimeout bounds the per-request pointer check and any reload, so a
+// stalled S3 call falls back to the snapshot in memory well within the
+// function timeout.
+const refreshTimeout = 2 * time.Second
+
 type refresher interface {
 	Refresh(ctx context.Context) (bool, error)
 	api.Snapshots
@@ -115,7 +120,9 @@ type refresher interface {
 func serve(store refresher, routes http.Handler, logger *slog.Logger) func(context.Context, events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
 	return func(ctx context.Context, req events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
 		start := time.Now()
-		reloaded, _ := store.Refresh(ctx)
+		refreshCtx, cancel := context.WithTimeout(ctx, refreshTimeout)
+		reloaded, _ := store.Refresh(refreshCtx)
+		cancel()
 		pointer := time.Since(start)
 		var resp events.LambdaFunctionURLResponse
 		if store.Current() == nil {

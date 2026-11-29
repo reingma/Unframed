@@ -3,12 +3,22 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/aws/aws-lambda-go/events"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+
+	"github.com/reingma/Unframed/backend/internal/content/contenttest"
+	"github.com/reingma/Unframed/backend/internal/publish"
+	"github.com/reingma/Unframed/backend/internal/rebuild"
+	"github.com/reingma/Unframed/backend/internal/snapshot"
 )
 
 const (
@@ -49,5 +59,32 @@ func TestLoadTokens(t *testing.T) {
 				t.Fatalf("error reveals a token: %v", err)
 			}
 		})
+	}
+}
+
+type stalledStore struct{ snapshot *snapshot.Snapshot }
+
+func (s stalledStore) Refresh(ctx context.Context) (bool, error) {
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func (s stalledStore) Current() *snapshot.Snapshot { return s.snapshot }
+
+func TestStalledRefreshServesSnapshotInMemory(t *testing.T) {
+	snap, err := rebuild.FromSource(contenttest.MemSource{
+		".configuration": "title = \"Unframed\"\n[theme]\naccent = \"#336699\"\nbackground = \"#FFFFFF\"\ntext = \"#111111\"\n",
+		"index.md":       "Home.\n",
+	}, publish.NewLocal(), slog.New(slog.DiscardHandler))(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	ctx, cancel := context.WithTimeout(t.Context(), refreshTimeout+5*time.Second)
+	defer cancel()
+	start := time.Now()
+	resp, _ := serve(stalledStore{snap}, routes, slog.New(slog.DiscardHandler))(ctx, events.LambdaFunctionURLRequest{RawPath: "/"})
+	if resp.StatusCode != http.StatusTeapot || time.Since(start) > refreshTimeout+time.Second {
+		t.Fatalf("status %d after %v", resp.StatusCode, time.Since(start))
 	}
 }

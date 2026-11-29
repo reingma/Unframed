@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
+	"github.com/reingma/Unframed/backend/internal/api"
 	"github.com/reingma/Unframed/backend/internal/content/contenttest"
 	"github.com/reingma/Unframed/backend/internal/publish"
 	"github.com/reingma/Unframed/backend/internal/rebuild"
@@ -72,13 +73,7 @@ func (s stalledStore) Refresh(ctx context.Context) (bool, error) {
 func (s stalledStore) Current() *snapshot.Snapshot { return s.snapshot }
 
 func TestStalledRefreshServesSnapshotInMemory(t *testing.T) {
-	snap, err := rebuild.FromSource(contenttest.MemSource{
-		".configuration": "title = \"Unframed\"\n[theme]\naccent = \"#336699\"\nbackground = \"#FFFFFF\"\ntext = \"#111111\"\n",
-		"index.md":       "Home.\n",
-	}, publish.NewLocal(), slog.New(slog.DiscardHandler))(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	snap := buildSnapshot(t)
 	routes := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	ctx, cancel := context.WithTimeout(t.Context(), refreshTimeout+5*time.Second)
 	defer cancel()
@@ -87,4 +82,30 @@ func TestStalledRefreshServesSnapshotInMemory(t *testing.T) {
 	if resp.StatusCode != http.StatusTeapot || time.Since(start) > refreshTimeout+time.Second {
 		t.Fatalf("status %d after %v", resp.StatusCode, time.Since(start))
 	}
+}
+
+func TestUnavailableReloaderReportsServedSnapshot(t *testing.T) {
+	snap := buildSnapshot(t)
+	last := unavailableReloader{stalledStore{snap}}.Last()
+	if last.Err != nil || last.BuildID != snap.BuildID() || !last.Started.Equal(snap.BuiltAt()) || last.Envelopes != snap.Envelopes() {
+		t.Fatalf("last %+v, want snapshot %s", last, snap.BuildID())
+	}
+	if last := (unavailableReloader{stalledStore{}}).Last(); !errors.Is(last.Err, errNoSnapshot) {
+		t.Fatalf("empty store last %+v", last)
+	}
+	if _, err := (unavailableReloader{stalledStore{snap}}).Reload(t.Context()); !errors.Is(err, api.ErrReloadUnavailable) {
+		t.Fatalf("reload err %v", err)
+	}
+}
+
+func buildSnapshot(t *testing.T) *snapshot.Snapshot {
+	t.Helper()
+	snap, err := rebuild.FromSource(contenttest.MemSource{
+		".configuration": "title = \"Unframed\"\n[theme]\naccent = \"#336699\"\nbackground = \"#FFFFFF\"\ntext = \"#111111\"\n",
+		"index.md":       "Home.\n",
+	}, publish.NewLocal(), slog.New(slog.DiscardHandler))(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
 }

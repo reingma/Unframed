@@ -60,7 +60,7 @@ func initialize(ctx context.Context, logger *slog.Logger) (func(context.Context,
 	store := s3snapshot.NewStore(s3.NewFromConfig(cfg), bucket, logger)
 	// A failed first load is logged by the store; requests retry it.
 	store.Refresh(ctx)
-	routes := api.Observe(router.New(api.New(store, unavailableReloader{}, preview, admin, logger)), logger)
+	routes := api.Observe(router.New(api.New(store, unavailableReloader{store}, preview, admin, logger)), logger)
 	return serve(store, routes, logger), nil
 }
 
@@ -152,11 +152,29 @@ func serve(store refresher, routes http.Handler, logger *slog.Logger) func(conte
 	}
 }
 
-// unavailableReloader stands in until the build Lambda can run reloads.
-type unavailableReloader struct{}
+var errNoSnapshot = errors.New("no snapshot available")
+
+// triggerPublish names a snapshot that a publisher wrote to S3.
+const triggerPublish rebuild.Trigger = "publish"
+
+// unavailableReloader stands in until the build Lambda can run reloads. Its
+// last build is the published snapshot currently served.
+type unavailableReloader struct{ snapshots api.Snapshots }
 
 func (unavailableReloader) Reload(context.Context) (rebuild.Outcome, error) {
 	return rebuild.Outcome{}, api.ErrReloadUnavailable
 }
 
-func (unavailableReloader) Last() rebuild.Outcome { return rebuild.Outcome{} }
+func (r unavailableReloader) Last() rebuild.Outcome {
+	snap := r.snapshots.Current()
+	if snap == nil {
+		return rebuild.Outcome{Trigger: triggerPublish, Err: errNoSnapshot}
+	}
+	return rebuild.Outcome{
+		Trigger:          triggerPublish,
+		Started:          snap.BuiltAt(),
+		BuildID:          snap.BuildID(),
+		Envelopes:        snap.Envelopes(),
+		ValidationErrors: len(snap.Diagnostics()),
+	}
+}

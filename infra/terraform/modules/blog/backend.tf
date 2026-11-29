@@ -13,6 +13,24 @@ locals {
   parameter_arn_prefix = "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter"
 }
 
+# Terraform generates the tokens and writes them to SSM as write-only values,
+# so neither state nor plans hold them. Bumping token_version rotates both.
+ephemeral "random_password" "token" {
+  for_each = local.token_parameters
+
+  length  = 43
+  special = false
+}
+
+resource "aws_ssm_parameter" "token" {
+  for_each = local.token_parameters
+
+  name             = each.value
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.token[each.key].result
+  value_wo_version = var.token_version
+}
+
 resource "aws_s3_bucket" "snapshots" {
   bucket = "${local.name_prefix}-snapshots-${data.aws_caller_identity.current.account_id}"
 }
@@ -156,6 +174,8 @@ resource "aws_lambda_function" "backend" {
       SNAPSHOT_BUCKET         = aws_s3_bucket.snapshots.id
       PREVIEW_TOKEN_PARAMETER = local.token_parameters.preview
       ADMIN_TOKEN_PARAMETER   = local.token_parameters.admin
+      # Changing it replaces running instances, which read tokens at cold start.
+      TOKEN_VERSION = tostring(var.token_version)
     }
   }
 

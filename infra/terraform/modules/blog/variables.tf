@@ -23,6 +23,12 @@ variable "frontend_repository_url" {
   type        = string
 }
 
+variable "token_version" {
+  description = "Version of the generated preview and admin tokens; increment to rotate both"
+  type        = number
+  default     = 1
+}
+
 variable "log_retention_days" {
   description = "Days CloudWatch keeps the environment's Lambda logs"
   type        = number

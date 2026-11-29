@@ -30,6 +30,8 @@ passed the 2 s budget with Next.js at 2048 MB.
 - The Go Lambda has no Function URL. Next.js invokes it with Function URL
   events through Lambda `Invoke`, and the same router serves both shapes.
   Preview and admin tokens come from SSM SecureString parameters at cold start.
+  Terraform generates them ephemerally and writes them as write-only values,
+  so state, plans and variables never hold a token.
 - Each environment has its own private, encrypted snapshot bucket without
   lifecycle expiry. The Go role can read only the pointer and the artifacts.
 - Lambda functions, their images and the snapshot buckets run in `sa-east-1`.

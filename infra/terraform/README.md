@@ -46,14 +46,15 @@ make deploy-go ENV=staging                         # build arm64 bootstrap, upda
 make publish-snapshot ENV=staging CONTENT=content  # artifact first, then current.json
 ```
 
-The function answers 503 until a snapshot is published. Preview and admin
-tokens are optional SecureString parameters, `/unframed/<env>/preview-token`
-and `/unframed/<env>/admin-token`, read at cold start; a missing parameter
-disables its feature. Set one without putting it in shell history, for example
-`aws ssm put-parameter --region sa-east-1 --type SecureString --name
-/unframed/staging/preview-token --value "$(openssl rand -base64 24 | tr '+/' '-_')"`,
-then run `make deploy-go` again or wait for new instances to pick it up.
-Leave the admin token unset until the build Lambda exists.
+The function answers 503 until a snapshot is published. Terraform generates
+the preview and admin tokens and writes them as write-only SecureString
+parameters, `/unframed/<env>/preview-token` and `/unframed/<env>/admin-token`,
+so neither state nor plans contain them. The Lambda reads them at cold start.
+Read one with `aws ssm get-parameter --region sa-east-1 --with-decryption
+--name /unframed/staging/preview-token --query Parameter.Value --output text`.
+To rotate both, increment the module's `token_version`; the same apply
+replaces running instances. Terraform does not detect a value changed outside
+it.
 
 ## Creating the state bucket from scratch
 

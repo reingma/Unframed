@@ -1,8 +1,10 @@
 # Infrastructure
 
 Terraform for the AWS deployment. [ADR 0009](../../docs/decisions/0009-terraform-roots-and-environments.md)
-records why it is laid out this way. Everything runs in `us-east-1` in one AWS
-account; the CloudFront certificate also lives there.
+records why it is laid out this way. Everything runs in one AWS account.
+Application resources run in `sa-east-1`; the state bucket, the CloudFront
+certificate and, until ENG-58 moves it, the ECR repository are in `us-east-1`
+([ADR 0010](../../docs/decisions/0010-production-snapshot-serving-on-lambda.md)).
 
 | Directory | Owns | State key |
 | --- | --- | --- |
@@ -33,6 +35,25 @@ terraform -chdir=infra/terraform/environments/staging apply staging.tfplan
 Review every plan before applying it. Never commit state, plans or real
 variable values. The monthly budget and its alerts stay managed by hand in the
 AWS console.
+
+## Shipping the Go Lambda
+
+Terraform creates `unframed-<env>-backend` with placeholder code and ignores
+code changes. After the first apply of an environment:
+
+```sh
+make deploy-go ENV=staging                         # build arm64 bootstrap, update-function-code
+make publish-snapshot ENV=staging CONTENT=content  # artifact first, then current.json
+```
+
+The function answers 503 until a snapshot is published. Preview and admin
+tokens are optional SecureString parameters, `/unframed/<env>/preview-token`
+and `/unframed/<env>/admin-token`, read at cold start; a missing parameter
+disables its feature. Set one without putting it in shell history, for example
+`aws ssm put-parameter --region sa-east-1 --type SecureString --name
+/unframed/staging/preview-token --value "$(openssl rand -base64 24 | tr '+/' '-_')"`,
+then run `make deploy-go` again or wait for new instances to pick it up.
+Leave the admin token unset until the build Lambda exists.
 
 ## Creating the state bucket from scratch
 

@@ -2,7 +2,8 @@
 
 Status: accepted in [ENG-33](https://linear.app/unframed-blog/issue/ENG-33)
 planning (2026-11-03), amended on [ENG-56](https://linear.app/unframed-blog/issue/ENG-56)
-(2026-11-28); implemented under ENG-56.
+(2026-11-28); implemented under ENG-56. The region bullet is superseded by
+[ADR 0010](0010-production-snapshot-serving-on-lambda.md).
 
 ## Context
 

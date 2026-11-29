@@ -4,7 +4,8 @@ data "aws_route53_zone" "blog" {
 }
 
 data "aws_ecr_repository" "frontend" {
-  name = "unframed-frontend"
+  provider = aws.us_east_1
+  name     = "unframed-frontend"
 }
 
 module "blog" {

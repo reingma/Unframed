@@ -22,3 +22,9 @@ variable "frontend_repository_url" {
   description = "ECR repository URL for the Next.js image, owned by the bootstrap root"
   type        = string
 }
+
+variable "log_retention_days" {
+  description = "Days CloudWatch keeps the environment's Lambda logs"
+  type        = number
+  default     = 30
+}

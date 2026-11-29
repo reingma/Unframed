@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Go Lambda serving the content API from S3 snapshots: builds publish an
+  immutable, versioned artifact and then flip a `current.json` pointer
+  (`make publish-snapshot`); the Lambda checks the pointer with a conditional
+  GET per request, reloads only when it changes, keeps the last good snapshot
+  on any failure and answers 503 before the first one. The same router serves
+  Function URL events through Lambda Invoke, with tokens from SSM SecureString
+  and admin reload answering 503 until a build Lambda exists. Terraform adds a
+  private snapshot bucket, the function, its least-privilege role and a
+  30-day log group per environment in `sa-east-1`; `make deploy-go` ships the
+  code.
+
 - AWS infrastructure foundation in Terraform: a `bootstrap` root owning the
   state bucket, the `blog.unframedworks.com` hosted zone and its Cloudflare
   delegation, the `unframed-frontend` ECR repository and the GitHub OIDC

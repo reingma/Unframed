@@ -1,0 +1,136 @@
+// Command lambda serves the content API as an AWS Lambda function. The
+// Next.js server invokes it with Function URL events through Lambda Invoke;
+// it has no public URL. It serves the snapshot the S3 pointer names.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-lambda-go/lambdacontext"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+
+	"github.com/reingma/Unframed/backend/internal/api"
+	"github.com/reingma/Unframed/backend/internal/lambdaurl"
+	"github.com/reingma/Unframed/backend/internal/rebuild"
+	"github.com/reingma/Unframed/backend/internal/router"
+	"github.com/reingma/Unframed/backend/internal/s3snapshot"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	handler, err := initialize(context.Background(), logger)
+	if err != nil {
+		logger.Error("lambda init failed", "error", err)
+		os.Exit(1)
+	}
+	lambda.Start(handler)
+}
+
+type parameterGetter interface {
+	GetParameter(ctx context.Context, in *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error)
+}
+
+func initialize(ctx context.Context, logger *slog.Logger) (func(context.Context, events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error), error) {
+	bucket := os.Getenv("SNAPSHOT_BUCKET")
+	if bucket == "" {
+		return nil, errors.New("SNAPSHOT_BUCKET is not set")
+	}
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load AWS config: %w", err)
+	}
+	params := ssm.NewFromConfig(cfg)
+	preview, err := loadToken(ctx, params, os.Getenv("PREVIEW_TOKEN_PARAMETER"))
+	if err != nil {
+		return nil, fmt.Errorf("preview token: %w", err)
+	}
+	admin, err := loadToken(ctx, params, os.Getenv("ADMIN_TOKEN_PARAMETER"))
+	if err != nil {
+		return nil, fmt.Errorf("admin token: %w", err)
+	}
+	logger.Info("lambda configured", "preview", preview, "admin", admin)
+
+	store := s3snapshot.NewStore(s3.NewFromConfig(cfg), bucket, logger)
+	// A failed first load is logged by the store; requests retry it.
+	store.Refresh(ctx)
+	routes := api.Observe(router.New(api.New(store, unavailableReloader{}, preview, admin, logger)), logger)
+	return serve(store, routes, logger), nil
+}
+
+// loadToken reads a SecureString parameter. An unnamed or missing parameter
+// is the zero Token, which disables what it gates.
+func loadToken(ctx context.Context, params parameterGetter, name string) (api.Token, error) {
+	if name == "" {
+		return api.Token{}, nil
+	}
+	out, err := params.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name), WithDecryption: aws.Bool(true)})
+	var missing *ssmtypes.ParameterNotFound
+	if errors.As(err, &missing) {
+		return api.Token{}, nil
+	}
+	if err != nil {
+		return api.Token{}, fmt.Errorf("get parameter %s: %w", name, err)
+	}
+	return api.ParseToken(aws.ToString(out.Parameter.Value))
+}
+
+type refresher interface {
+	Refresh(ctx context.Context) (bool, error)
+	api.Snapshots
+}
+
+// serve checks the pointer on every request, then routes it. Until a
+// snapshot has loaded, every request is 503.
+func serve(store refresher, routes http.Handler, logger *slog.Logger) func(context.Context, events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
+	return func(ctx context.Context, req events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
+		start := time.Now()
+		reloaded, _ := store.Refresh(ctx)
+		pointer := time.Since(start)
+		var resp events.LambdaFunctionURLResponse
+		if store.Current() == nil {
+			resp = events.LambdaFunctionURLResponse{
+				StatusCode: http.StatusServiceUnavailable,
+				Headers:    map[string]string{"Content-Type": "application/json"},
+				Body:       `{"error":"no snapshot available"}`,
+			}
+		} else {
+			resp = lambdaurl.Serve(ctx, routes, req)
+		}
+		awsRequestID := ""
+		if lc, ok := lambdacontext.FromContext(ctx); ok {
+			awsRequestID = lc.AwsRequestID
+		}
+		// The request ID is the validated one the router echoed; the raw
+		// header is untrusted and never logged.
+		logger.InfoContext(ctx, "invoke completed",
+			"aws_request_id", awsRequestID,
+			"request_id", resp.Headers[api.RequestIDHeader],
+			"status", resp.StatusCode,
+			"snapshot_reloaded", reloaded,
+			"pointer_check", pointer,
+			"duration", time.Since(start),
+		)
+		return resp, nil
+	}
+}
+
+// unavailableReloader stands in until the build Lambda can run reloads.
+type unavailableReloader struct{}
+
+func (unavailableReloader) Reload(context.Context) (rebuild.Outcome, error) {
+	return rebuild.Outcome{}, api.ErrReloadUnavailable
+}
+
+func (unavailableReloader) Last() rebuild.Outcome { return rebuild.Outcome{} }

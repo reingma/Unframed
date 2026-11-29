@@ -36,6 +36,15 @@ wait_ready() {
   exit 1
 }
 
+for addr in 127.0.0.1:8080 127.0.0.1:8081; do
+  if curl -s -o /dev/null "http://$addr/"; then
+    echo "something is already listening on $addr; stop it first" >&2
+    exit 1
+  fi
+done
+
+run=${PERF_RUN:-perf/runs/$(date -u +%Y%m%dT%H%M%S)}
+
 make build-backend
 make perf-content
 
@@ -46,11 +55,11 @@ pids+=($!)
 wait_ready 127.0.0.1:8080 "$logs/small.log"
 wait_ready 127.0.0.1:8081 "$logs/large.log"
 
-make perf-run
+make perf-run PERF_RUN="$run"
 cleanup
 pids=()
 
-make perf-record TAG="$tag"
+backend/bin/perf compress --tag "$tag" --run "$run"
 
 record=$(git status --porcelain -- perf/history | awk '/^\?\?/ {print $2}')
 if [ "$(printf '%s\n' "$record" | grep -c .)" -ne 1 ]; then

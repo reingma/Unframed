@@ -31,6 +31,10 @@ type Snapshots interface {
 	Current() *snapshot.Snapshot
 }
 
+// BuildIDHeader names the build of the snapshot that answered. Next.js keys
+// its cached manifest on it, so every response that reads a snapshot sets it.
+const BuildIDHeader = "X-Build-ID"
+
 // StatusClientClosedRequest is logged when the client disconnects before a
 // response, following the nginx convention.
 const StatusClientClosedRequest = 499
@@ -97,18 +101,18 @@ func New(snapshots Snapshots, rebuilds Reloader, preview, admin Token, logger *s
 
 // Manifest serves the public manifest.
 func (h *Handler) Manifest(w http.ResponseWriter, r *http.Request) {
-	s := h.current(r)
-	writeDocument(w, s.Manifest())
+	writeDocument(w, h.current(w, r).Manifest())
 }
 
 // Article serves the published envelope at the request's slug path.
 func (h *Handler) Article(w http.ResponseWriter, r *http.Request) {
+	s := h.current(w, r)
 	urlPath, ok := articlePath(r)
 	if !ok {
 		h.notFound(w, r)
 		return
 	}
-	doc, ok := h.current(r).Envelope(urlPath, false)
+	doc, ok := s.Envelope(urlPath, false)
 	if !ok {
 		h.notFound(w, r)
 		return
@@ -128,7 +132,7 @@ func (h *Handler) PreviewArticle(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	s := h.current(r)
+	s := h.current(w, r)
 	if doc, ok := s.Envelope(urlPath, true); ok {
 		writeDocument(w, doc)
 		return
@@ -160,7 +164,7 @@ func (h *Handler) Diagnostics(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	s := h.current(r)
+	s := h.current(w, r)
 	diagnostics := s.Diagnostics()
 	h.writeJSON(w, r, http.StatusOK, diagnosticsResponse{
 		Serving: buildSummary{
@@ -268,11 +272,12 @@ func (h *Handler) previewAllowed(r *http.Request) bool {
 	return h.preview.matches(httprouter.ParamsFromContext(r.Context()).ByName("token"))
 }
 
-// current reads the serving snapshot once per request and records its build
-// ID for the request log.
-func (h *Handler) current(r *http.Request) *snapshot.Snapshot {
+// current reads the serving snapshot once per request, records its build ID
+// for the request log and sets it as the X-Build-ID response header.
+func (h *Handler) current(w http.ResponseWriter, r *http.Request) *snapshot.Snapshot {
 	s := h.snapshots.Current()
 	setBuildID(r.Context(), s.BuildID())
+	w.Header().Set(BuildIDHeader, s.BuildID())
 	return s
 }
 

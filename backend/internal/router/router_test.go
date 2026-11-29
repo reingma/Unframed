@@ -409,6 +409,42 @@ func TestReload(t *testing.T) {
 	envelope(t, s.get(t, "/articles/only"))
 }
 
+// Next.js keys its cached manifest on X-Build-ID, so every answer that reads
+// the snapshot names its build, including the misses it resolves from the
+// cached manifest, and a reload changes it.
+func TestBuildIDHeader(t *testing.T) {
+	s := newServer(t, previewToken, adminToken)
+	base := "/preview/" + previewToken
+	for _, p := range []string{
+		"/manifest",
+		"/articles/",
+		"/articles/essays/hello-world",
+		"/articles/essays/missing",
+		"/articles/Essays/Hello-World",
+		base + "/articles/essays/secret",
+		base + "/articles/essays/broken",
+		base + "/diagnostics",
+	} {
+		t.Run(p, func(t *testing.T) {
+			if got := s.get(t, p).Header().Get(api.BuildIDHeader); got != s.store.Current().BuildID() {
+				t.Fatalf("%s = %q, want %q", api.BuildIDHeader, got, s.store.Current().BuildID())
+			}
+		})
+	}
+	if got := s.get(t, "/preview/wrong/articles/essays/secret").Header().Get(api.BuildIDHeader); got != "" {
+		t.Fatalf("a denied preview names build %q", got)
+	}
+
+	before := s.store.Current().BuildID()
+	s.source.set(contenttest.MemSource{".configuration": rootConfig, "Only.md": "Only.\n"})
+	if rec := s.do(t, http.MethodPost, "/admin/reload", http.Header{"Authorization": {"Bearer " + adminToken}}); rec.Code != http.StatusOK {
+		t.Fatalf("reload = %d %s", rec.Code, rec.Body)
+	}
+	if got := s.get(t, "/manifest").Header().Get(api.BuildIDHeader); got == before || got != s.store.Current().BuildID() {
+		t.Fatalf("after a reload %s = %q, before %q", api.BuildIDHeader, got, before)
+	}
+}
+
 func TestReloadDisabledWithoutAdminToken(t *testing.T) {
 	s := newServer(t, previewToken, "")
 	for _, header := range []http.Header{nil, {"Authorization": {"Bearer "}}, {"Authorization": {"Bearer " + previewToken}}} {

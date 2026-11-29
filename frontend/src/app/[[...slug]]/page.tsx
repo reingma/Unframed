@@ -6,19 +6,19 @@ import {
   sitePageMetadata,
   type SitePage,
 } from "../_components/site-page";
-import { getArticle, getManifest, logRedirect } from "../../lib/backend";
+import { getSiteData, logRedirect } from "../../lib/backend";
 import { findNode, resolveRedirect, urlPathFromSlug } from "../../lib/site";
 
 type Props = { params: Promise<{ slug?: string[] }> };
 
-// resolve answers a public path from the manifest first, so paths Go does
-// not publish are 404s without an envelope request, unless they are aliases
-// of published paths, which redirect permanently. Metadata and the page both
-// resolve a request, so only the page logs the redirect.
+// resolve answers a public path from the manifest, so paths Go does not
+// publish are 404s whatever the article request answered, unless they are
+// aliases of published paths, which redirect permanently. Metadata and the
+// page both resolve a request, so only the page logs the redirect.
 async function resolve({ params }: Props, logHit: boolean): Promise<SitePage> {
   const urlPath = urlPathFromSlug((await params).slug);
   if (!urlPath) notFound();
-  const manifest = await getManifest();
+  const { manifest, article } = await getSiteData(urlPath);
   const node = findNode(manifest.nav, urlPath);
   if (!node) {
     const target = resolveRedirect(manifest.redirects, urlPath);
@@ -29,7 +29,7 @@ async function resolve({ params }: Props, logHit: boolean): Promise<SitePage> {
   if (node.kind === "directory" && !node.hasIndex) {
     return { kind: "listing", manifest, node };
   }
-  const envelope = await getArticle(urlPath);
+  const envelope = article();
   if (!envelope) notFound();
   return { kind: "envelope", manifest, envelope };
 }

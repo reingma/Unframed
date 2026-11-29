@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {};
+// Standalone output is the server the Lambda container image runs.
+const nextConfig: NextConfig = { output: "standalone" };
 
 export default nextConfig;

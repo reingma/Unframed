@@ -106,7 +106,7 @@ func UnmarshalArtifact(data []byte) (*Snapshot, error) {
 		if _, dup := s.envelopes[key]; dup || len(e.Document) == 0 {
 			return nil, fmt.Errorf("snapshot artifact has a duplicate or empty envelope for %q", e.URLPath)
 		}
-		s.envelopes[build.Key{URLPath: e.URLPath, Draft: e.Draft}] = newDocument(e.Document)
+		s.envelopes[key] = newDocument(e.Document)
 	}
 	return s, nil
 }

@@ -94,8 +94,17 @@ push-frontend:
 		docker push $$repo:$(FRONTEND_TAG); \
 	fi
 
+# Production also tags its image production-<sha>, which the ECR lifecycle
+# policy keeps however many images staging pushes.
 deploy-frontend: push-frontend
 	$(ENV_CHECK)
+	@if [ "$(ENV)" = production ] && ! aws ecr describe-images --region $(APP_REGION) --repository-name unframed-frontend \
+		--image-ids imageTag=production-$(FRONTEND_TAG) >/dev/null 2>&1; then \
+		image="aws ecr batch-get-image --region $(APP_REGION) --repository-name unframed-frontend --image-ids imageTag=$(FRONTEND_TAG) --output text --query"; \
+		aws ecr put-image --region $(APP_REGION) --repository-name unframed-frontend --image-tag production-$(FRONTEND_TAG) \
+			--image-manifest "$$($$image 'images[0].imageManifest')" \
+			--image-manifest-media-type "$$($$image 'images[0].imageManifestMediaType')" --query imageId.imageTag --output text; \
+	fi
 	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-frontend \
 		--image-uri $(FRONTEND_REPOSITORY):$(FRONTEND_TAG) --query 'join(` `, [FunctionName, CodeSha256])' --output text
 	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-frontend

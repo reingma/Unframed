@@ -30,8 +30,21 @@ resource "aws_ecr_lifecycle_policy" "frontend" {
         }
         action = { type = "expire" }
       },
+      # A matched image can't be expired by a lower-priority rule, so the
+      # image production runs survives any number of staging pushes.
       {
         rulePriority = 2
+        description  = "Keep the newest 5 production images"
+        selection = {
+          tagStatus     = "tagged"
+          tagPrefixList = ["production-"]
+          countType     = "imageCountMoreThan"
+          countNumber   = 5
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 3
         description  = "Keep the newest 20 images"
         selection = {
           tagStatus   = "any"

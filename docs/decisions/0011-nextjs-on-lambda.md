@@ -31,7 +31,9 @@ manifest before the article.
 - Terraform creates the function from `initial_image_tag` and ignores later
   images. `make deploy-frontend` pushes a commit-tagged image to an immutable
   ECR repository in `sa-east-1`, shared by both environments, so production
-  runs the image staging tested.
+  runs the image staging tested. Production deploys add a `production-<sha>`
+  tag that a higher-priority lifecycle rule keeps (newest 5), so the newest-20
+  rule for other images never expires the image production runs.
 
 ## Consequences
 

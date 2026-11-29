@@ -70,7 +70,10 @@ make deploy-frontend ENV=staging                     # later releases: push, the
 
 Terraform ignores the image after creation. Production reuses the tag staging
 tested: `make deploy-frontend ENV=production` at the same commit pushes
-nothing. The Function URL takes only SigV4-signed requests; until CloudFront
+nothing and adds a `production-<sha>` tag. ECR keeps the newest 5 of those
+and the newest 20 other images, so staging pushes never expire production's
+image. Create production's function from a staging-tested tag, then run
+`make deploy-frontend ENV=production` once so its image gets that tag. The Function URL takes only SigV4-signed requests; until CloudFront
 (ENG-59), smoke-test with
 `curl --aws-sigv4 "aws:amz:sa-east-1:lambda" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" "$(terraform -chdir=infra/terraform/environments/staging output -raw frontend_function_url)"`
 (add `-H "x-amz-security-token: $AWS_SESSION_TOKEN"` for temporary credentials).

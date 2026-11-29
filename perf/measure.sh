@@ -29,7 +29,7 @@ trap cleanup EXIT
 
 wait_ready() {
   for _ in $(seq 1 100); do
-    curl -sf -o /dev/null "http://$1/manifest" && return 0
+    curl --noproxy "*" -sf -o /dev/null "http://$1/manifest" && return 0
     sleep 0.1
   done
   echo "backend on $1 did not start; log: $2" >&2
@@ -37,7 +37,7 @@ wait_ready() {
 }
 
 for addr in 127.0.0.1:8080 127.0.0.1:8081; do
-  if curl -s -o /dev/null "http://$addr/"; then
+  if curl --noproxy "*" -s -o /dev/null "http://$addr/"; then
     echo "something is already listening on $addr; stop it first" >&2
     exit 1
   fi

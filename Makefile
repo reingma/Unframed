@@ -143,7 +143,7 @@ perf-record: perf-build
 	backend/bin/perf compress --tag $(TAG)
 
 perf-measure:
-	perf/measure.sh $(TAG) $(if $(PUSH),--push)
+	perf/measure.sh $(TAG) $(if $(filter 1,$(PUSH)),--push)
 
 perf-locate: perf-build
 	backend/bin/perf locate $(RECORD)

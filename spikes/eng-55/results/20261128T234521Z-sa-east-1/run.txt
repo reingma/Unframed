@@ -1,0 +1,4 @@
+revision=19c021ee381ec8cead59cb255a955788b9525652
+region=sa-east-1 go_memory=512 next_memories=1024,2048
+cold=20 warm=200 hit=200 started=2026-11-28T23:45:21Z
+direct function URL status: 403

@@ -14,9 +14,13 @@ import {
   type Manifest,
   type PreviewMiss,
 } from "./documents";
+import { transport } from "./transport";
 
 export const REQUEST_ID_HEADER = "X-Request-ID";
+export const BUILD_ID_HEADER = "X-Build-ID";
 export const BACKEND_TIMEOUT_MS = 2_000;
+// RELOAD_TIMEOUT_MS outlasts Go's 8 s reload timeout, so Go reports its own.
+export const RELOAD_TIMEOUT_MS = 10_000;
 
 export type FailureReason =
   | "unavailable"
@@ -73,28 +77,41 @@ function fail(
   return new BackendError(reason, logPath);
 }
 
-type Fetched = { status: 200 | 404; body: unknown; id: string };
+type Fetched = {
+  status: 200 | 404;
+  body: unknown;
+  id: string;
+  buildId?: string;
+};
 
 // fetchJSON fetches a Go route without caching. Only 200 and 404 are
 // expected answers; anything else is a failure.
 async function fetchJSON(path: string, logPath: string): Promise<Fetched> {
   const id = requestId();
-  let response: Response;
+  let response;
   try {
-    const baseUrl = process.env.BACKEND_URL || "http://127.0.0.1:8080";
-    response = await fetch(new URL(path, baseUrl), {
-      cache: "no-store",
-      headers: { [REQUEST_ID_HEADER]: id },
-      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-    });
+    response = await transport()(
+      {
+        method: "GET",
+        path,
+        headers: { [REQUEST_ID_HEADER.toLowerCase()]: id },
+      },
+      AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+    );
   } catch (error) {
     throw fail("unavailable", logPath, id, (error as Error)?.name);
   }
   if (response.status !== 200 && response.status !== 404) {
     throw fail("http-status", logPath, id, response.status);
   }
+  const buildId = response.headers[BUILD_ID_HEADER.toLowerCase()] || undefined;
   try {
-    return { status: response.status, body: await response.json(), id };
+    return {
+      status: response.status,
+      body: JSON.parse(response.body),
+      id,
+      buildId,
+    };
   } catch {
     throw fail("invalid-json", logPath, id);
   }
@@ -110,25 +127,127 @@ function articleRoute(urlPath: string): string {
   return urlPath === "/" ? "/articles/" : `/articles${urlPath}`;
 }
 
-export const getManifest = cache(async (): Promise<Manifest> => {
+type Built<T> = { value: T; buildId?: string };
+
+// cachedManifest is this instance's latest manifest that named its build. It
+// is used only when an article answer from the same build confirms it.
+let cachedManifest: Built<Manifest> | undefined;
+
+async function loadManifest(): Promise<Built<Manifest>> {
   const fetched = await fetchJSON("/manifest", "/manifest");
   if (fetched.status !== 200) {
     throw fail("http-status", "/manifest", fetched.id, fetched.status);
   }
-  return decode(manifestSchema, fetched, "/manifest");
-});
+  const manifest = {
+    value: decode(manifestSchema, fetched, "/manifest"),
+    buildId: fetched.buildId,
+  };
+  if (manifest.buildId) cachedManifest = manifest;
+  return manifest;
+}
+
+export const getManifest = cache(
+  async (): Promise<Manifest> => (await loadManifest()).value,
+);
+
+type Settled<T> =
+  { ok: true; value: T; buildId?: string } | { ok: false; error: unknown };
+
+async function loadArticle(
+  urlPath: string,
+): Promise<Settled<Envelope | undefined>> {
+  const path = articleRoute(urlPath);
+  try {
+    const fetched = await fetchJSON(path, path);
+    const value =
+      fetched.status === 404
+        ? undefined
+        : decode(envelopeSchema, fetched, path);
+    return { ok: true, value, buildId: fetched.buildId };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
 
 // getArticle returns the published envelope at urlPath, or undefined when
 // Go has none.
 export const getArticle = cache(
   async (urlPath: string): Promise<Envelope | undefined> => {
-    const path = articleRoute(urlPath);
-    const fetched = await fetchJSON(path, path);
-    return fetched.status === 404
-      ? undefined
-      : decode(envelopeSchema, fetched, path);
+    const article = await loadArticle(urlPath);
+    if (!article.ok) throw article.error;
+    return article.value;
   },
 );
+
+// A SiteData pairs the manifest with the answer for one article path from
+// the same build. The article throws its failure only when read, since the
+// manifest may resolve the path without it.
+export type SiteData = {
+  manifest: Manifest;
+  article: () => Envelope | undefined;
+};
+
+function siteData(
+  manifest: Built<Manifest>,
+  article: Settled<Envelope | undefined>,
+): SiteData {
+  return {
+    manifest: manifest.value,
+    article: () => {
+      if (!article.ok) throw article.error;
+      return article.value;
+    },
+  };
+}
+
+// mismatched reports a manifest and an article that both name their build
+// and name different ones.
+function mismatched(
+  manifest: Built<Manifest>,
+  article: Settled<unknown>,
+): boolean {
+  return (
+    article.ok &&
+    manifest.buildId !== undefined &&
+    article.buildId !== undefined &&
+    article.buildId !== manifest.buildId
+  );
+}
+
+// getSiteData answers a public path with one Go call when the article's
+// X-Build-ID confirms the cached manifest. Otherwise it fetches the manifest
+// too, in parallel on a cold instance, and fetches both again once if a
+// publish landed between them, so a page never mixes builds.
+export const getSiteData = cache(async (urlPath: string): Promise<SiteData> => {
+  const cached = cachedManifest;
+  const pending = loadArticle(urlPath);
+  let manifest: Built<Manifest>;
+  let article: Settled<Envelope | undefined>;
+  if (cached) {
+    article = await pending;
+    if (article.ok && article.buildId === cached.buildId) {
+      return siteData(cached, article);
+    }
+    manifest = await loadManifest();
+  } else {
+    [manifest, article] = await Promise.all([loadManifest(), pending]);
+  }
+  if (mismatched(manifest, article)) {
+    [manifest, article] = await Promise.all([
+      loadManifest(),
+      loadArticle(urlPath),
+    ]);
+    if (mismatched(manifest, article)) {
+      throw fail(
+        "unavailable",
+        articleRoute(urlPath),
+        requestId(),
+        "build-mismatch",
+      );
+    }
+  }
+  return siteData(manifest, article);
+});
 
 export type PreviewResult =
   | { kind: "article"; envelope: Envelope }
@@ -173,3 +292,30 @@ export const getDiagnostics = cache(
     return parsed.data;
   },
 );
+
+export type ReloadAnswer = { status: number; body: string };
+
+// reload forwards an admin reload to Go, which stays the authority for the
+// token. The Authorization header is never logged.
+export async function reload(
+  authorization: string | null,
+): Promise<ReloadAnswer> {
+  const id = requestId();
+  const headers: Record<string, string> = {
+    [REQUEST_ID_HEADER.toLowerCase()]: id,
+  };
+  if (authorization) headers.authorization = authorization;
+  try {
+    const response = await transport()(
+      { method: "POST", path: "/admin/reload", headers },
+      AbortSignal.timeout(RELOAD_TIMEOUT_MS),
+    );
+    return { status: response.status, body: response.body };
+  } catch (error) {
+    fail("unavailable", "/admin/reload", id, (error as Error)?.name);
+    return {
+      status: 503,
+      body: JSON.stringify({ error: "backend unavailable" }),
+    };
+  }
+}

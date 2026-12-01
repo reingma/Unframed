@@ -33,3 +33,9 @@ variable "log_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "initial_image_tag" {
+  description = "Next.js image tag the function is created from; ignored once it exists (make push-frontend prints it)"
+  type        = string
+  default     = null
+}

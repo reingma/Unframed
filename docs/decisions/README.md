@@ -15,6 +15,7 @@ rather than silently rewriting its history.
 - [0008: content-bound history records](0008-content-bound-history-records.md)
 - [0009: Terraform roots and environments](0009-terraform-roots-and-environments.md)
 - [0010: production snapshot serving on Lambda](0010-production-snapshot-serving-on-lambda.md)
+- [0011: Next.js on Lambda](0011-nextjs-on-lambda.md)
 
 ## Engineering resources
 

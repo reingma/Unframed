@@ -9,3 +9,11 @@ output "backend_function_name" {
 output "snapshot_bucket" {
   value = module.blog.snapshot_bucket
 }
+
+output "frontend_function_name" {
+  value = module.blog.frontend_function_name
+}
+
+output "frontend_function_url" {
+  value = module.blog.frontend_function_url
+}

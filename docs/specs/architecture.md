@@ -154,10 +154,18 @@ Go exposes `GET /healthcheck` with HTTP 200, `Content-Type: application/json` an
 
 The request path is **browser → Next.js → Go**. The browser does not call Go
 directly, so Go needs no browser CORS configuration. Next.js renders every page
-on the server, fetching on each page request without caching, and its
-production build succeeds without a running backend.
+on the server and its production build succeeds without a running backend.
+Each page fetches its article from Go without caching. Each Next.js instance
+keeps the latest manifest that named its build and reuses it while article
+answers carry the same `X-Build-ID`; a different or missing ID fetches the
+manifest again, in parallel with the article on a cold instance. If a publish
+lands between the two, both are fetched once more, and a second mismatch is a
+backend failure, so a page never mixes builds.
 
-`BACKEND_URL` is a configurable, server-only absolute backend origin.
+`BACKEND_URL` is a configurable, server-only absolute backend origin. On AWS,
+`BACKEND_FUNCTION_NAME` replaces it: Next.js invokes that Go Lambda with a
+Function URL event, under the same 2-second timeout, and a function error or
+malformed answer is an unavailable backend.
 Never prefix it with `NEXT_PUBLIC_`. Go's `BACKEND_ADDR` controls its listen address;
 changing either address requires no source edit. `BACKEND_URL` defaults to
 `http://127.0.0.1:8080` and `BACKEND_ADDR` to `127.0.0.1:8080`. Only the Next.js
@@ -195,6 +203,8 @@ the bodies are the snapshot's pre-encoded [documents](document-contract.md):
   segment in any letter case redacted (a well-formed preview path keeps a
   tail that has no `preview` segment of its own),
   the status, the duration and the serving build ID.
+- Every response that reads a snapshot, including its 404s and preview
+  misses, names the build in `X-Build-ID`. Denied previews and reload do not.
 - Every response comes from one snapshot. Requests never read the content
   source; the watcher keeps snapshots fresh. Content hashes are computed but no
   caching headers are served.
@@ -231,11 +241,16 @@ records why:
   aliases, invalid items and non-slug segments, is a 404 and is never cleaned. A preview token that is not 32 to 256
   characters of `[A-Za-z0-9_-]` is a 404 without a request to Go, and Go's
   public 404 for a wrong token is a 404 too.
+- Next.js serves `POST /admin/reload` by forwarding the `Authorization` header
+  to Go with a 10-second timeout and returning Go's status and body; an
+  unreachable Go is a 503. Next.js never reads the tokens.
 - Each page request makes one correlation ID and sends it as `X-Request-ID` on
   all its Go requests.
 - Preview pages send `noindex, nofollow` and `no-referrer`, and their links
   stay under the preview prefix. A top-level content item with the slug
-  `preview` is unreachable on the public site; Go does not reject it yet.
+  `preview` is unreachable on the public site, and neither is a published
+  path or alias `/admin/reload`, which the reload route answers; Go does not
+  reject either yet.
 
 Remote event delivery,
 appearance configuration beyond the theme, S3 or other content providers,

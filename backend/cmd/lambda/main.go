@@ -116,12 +116,13 @@ type refresher interface {
 }
 
 // serve checks the pointer on every request, then routes it. Until a
-// snapshot has loaded, every request is 503.
+// snapshot has loaded, every request is 503. After a failed check, the
+// snapshot in memory answers and the response is marked stale.
 func serve(store refresher, routes http.Handler, logger *slog.Logger) func(context.Context, events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
 	return func(ctx context.Context, req events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
 		start := time.Now()
 		refreshCtx, cancel := context.WithTimeout(ctx, refreshTimeout)
-		reloaded, _ := store.Refresh(refreshCtx)
+		reloaded, refreshErr := store.Refresh(refreshCtx)
 		cancel()
 		pointer := time.Since(start)
 		var resp events.LambdaFunctionURLResponse
@@ -133,6 +134,12 @@ func serve(store refresher, routes http.Handler, logger *slog.Logger) func(conte
 			}
 		} else {
 			resp = lambdaurl.Serve(ctx, routes, req)
+			if refreshErr != nil {
+				if resp.Headers == nil {
+					resp.Headers = map[string]string{}
+				}
+				resp.Headers[api.SnapshotStaleHeader] = "1"
+			}
 		}
 		awsRequestID := ""
 		if lc, ok := lambdacontext.FromContext(ctx); ok {
@@ -145,6 +152,7 @@ func serve(store refresher, routes http.Handler, logger *slog.Logger) func(conte
 			"request_id", resp.Headers[api.RequestIDHeader],
 			"status", resp.StatusCode,
 			"snapshot_reloaded", reloaded,
+			"snapshot_stale", refreshErr != nil,
 			"pointer_check", pointer,
 			"duration", time.Since(start),
 		)

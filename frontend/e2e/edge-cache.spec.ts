@@ -1,5 +1,10 @@
 import { expect, test } from "./fixtures";
-import { PREVIEW_TOKEN, SITE, SITE_WITHOUT_BACKEND } from "./servers";
+import {
+  PREVIEW_TOKEN,
+  SITE,
+  SITE_STALE,
+  SITE_WITHOUT_BACKEND,
+} from "./servers";
 
 // The servers preload src/edge-cache.mjs as the Lambda image does, so these
 // fail if a Next.js upgrade changes how it sets Cache-Control.
@@ -50,6 +55,19 @@ for (const [name, send] of [
 ] as const) {
   test(`never lets CloudFront cache ${name}`, async ({ request }) => {
     const response = await send(request);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+  });
+}
+
+for (const [name, path, status] of [
+  ["an article", "/guides/alpha", 200],
+  ["a missing page", "/no/such/page", 404],
+] as const) {
+  test(`never lets CloudFront cache ${name} from a stale snapshot`, async ({
+    request,
+  }) => {
+    const response = await request.get(`${SITE_STALE}${path}`);
+    expect(response.status()).toBe(status);
     expect(response.headers()["cache-control"]).toContain("no-store");
   });
 }

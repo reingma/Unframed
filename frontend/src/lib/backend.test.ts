@@ -14,6 +14,7 @@ import {
   getManifest,
   getPreviewArticle,
   REQUEST_ID_HEADER,
+  SNAPSHOT_STALE_HEADER,
 } from "./backend";
 
 function golden(name: string): Record<string, unknown> {
@@ -56,6 +57,24 @@ function loggedFailure(): Record<string, unknown> {
 }
 
 describe("backend requests", () => {
+  it("keeps a page from the edge when Go marks its snapshot stale", async () => {
+    const keep = vi.fn();
+    const key = Symbol.for("unframed.keepFromEdge");
+    (globalThis as unknown as Record<symbol, unknown>)[key] = keep;
+    try {
+      fetchMock.mockImplementation(async () => Response.json(manifest));
+      await getManifest();
+      expect(keep).not.toHaveBeenCalled();
+      fetchMock.mockImplementation(async () =>
+        Response.json(manifest, { headers: { [SNAPSHOT_STALE_HEADER]: "1" } }),
+      );
+      await getManifest();
+      expect(keep).toHaveBeenCalledOnce();
+    } finally {
+      delete (globalThis as unknown as Record<symbol, unknown>)[key];
+    }
+  });
+
   it("fetches uncached with a timeout and a correlation ID Go keeps", async () => {
     fetchMock.mockImplementation(async () => Response.json(manifest));
     await getManifest();

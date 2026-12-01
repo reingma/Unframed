@@ -6,3 +6,5 @@ export function edgeCacheControl(
   status: number,
   current: number | string | string[] | undefined,
 ): number | string | string[] | undefined;
+
+export function keepFromEdge(): void;

@@ -23,6 +23,17 @@ export const BUILD_ID_HEADER = "X-Build-ID";
 // CLOUDFRONT_ID_HEADER is CloudFront's ID for the viewer request; Next.js
 // logs it and passes it to Go so all three logs correlate.
 export const CLOUDFRONT_ID_HEADER = "X-Amz-Cf-Id";
+export const SNAPSHOT_STALE_HEADER = "X-Snapshot-Stale";
+
+const KEEP_FROM_EDGE = Symbol.for("unframed.keepFromEdge");
+
+// keepFromEdge stops src/edge-cache.mjs from letting CloudFront cache this
+// request's page; Go answered from a snapshot that may be out of date.
+function keepFromEdge(): void {
+  (globalThis as unknown as Record<symbol, (() => void) | undefined>)[
+    KEEP_FROM_EDGE
+  ]?.();
+}
 export const BACKEND_TIMEOUT_MS = 2_000;
 // RELOAD_TIMEOUT_MS outlasts Go's 8 s reload timeout, so Go reports its own.
 export const RELOAD_TIMEOUT_MS = 10_000;
@@ -135,6 +146,7 @@ async function fetchJSON(path: string, logPath: string): Promise<Fetched> {
   if (response.status !== 200 && response.status !== 404) {
     throw fail("http-status", logPath, id, cfId, response.status);
   }
+  if (response.headers[SNAPSHOT_STALE_HEADER.toLowerCase()]) keepFromEdge();
   const buildId = response.headers[BUILD_ID_HEADER.toLowerCase()] || undefined;
   try {
     return {

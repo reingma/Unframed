@@ -82,6 +82,43 @@ func TestStalledRefreshServesSnapshotInMemory(t *testing.T) {
 	if resp.StatusCode != http.StatusTeapot || time.Since(start) > refreshTimeout+time.Second {
 		t.Fatalf("status %d after %v", resp.StatusCode, time.Since(start))
 	}
+	if resp.Headers[api.SnapshotStaleHeader] != "1" {
+		t.Fatalf("headers %v, want the answer marked stale", resp.Headers)
+	}
+}
+
+type refreshedStore struct {
+	snapshot *snapshot.Snapshot
+	err      error
+}
+
+func (s refreshedStore) Refresh(context.Context) (bool, error) { return false, s.err }
+
+func (s refreshedStore) Current() *snapshot.Snapshot { return s.snapshot }
+
+// Only a failed pointer check marks the answer stale; an unchanged pointer
+// and the 503 before any snapshot do not.
+func TestServeMarksOnlyAnswersAfterAFailedCheck(t *testing.T) {
+	snap := buildSnapshot(t)
+	routes := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, tc := range []struct {
+		name   string
+		store  refreshedStore
+		status int
+		stale  bool
+	}{
+		{"pointer unchanged", refreshedStore{snapshot: snap}, http.StatusOK, false},
+		{"pointer check failed", refreshedStore{snapshot: snap, err: errors.New("s3 down")}, http.StatusOK, true},
+		{"no snapshot yet", refreshedStore{err: errors.New("s3 down")}, http.StatusServiceUnavailable, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, _ := serve(tc.store, routes, slog.New(slog.DiscardHandler))(t.Context(), events.LambdaFunctionURLRequest{RawPath: "/"})
+			_, stale := resp.Headers[api.SnapshotStaleHeader]
+			if resp.StatusCode != tc.status || stale != tc.stale {
+				t.Fatalf("status %d stale %v, want %d %v", resp.StatusCode, stale, tc.status, tc.stale)
+			}
+		})
+	}
 }
 
 func TestUnavailableReloaderReportsServedSnapshot(t *testing.T) {

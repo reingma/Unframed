@@ -26,6 +26,11 @@ CachingOptimized policy would then keep pages for 1 second.
   at the edge until an invalidation and browsers revalidate on every visit.
   `make publish-snapshot` and `make deploy-frontend` invalidate `/*`, since a
   deploy also removes the old build's assets.
+- An invalidation runs once, but a Go instance whose pointer check fails keeps
+  answering from its older snapshot. Go marks those answers
+  `X-Snapshot-Stale`, and the preload leaves any page built from one
+  `no-store`, so the edge never keeps an old page past the publish. It finds
+  the page's response through an `AsyncLocalStorage` entered on each request.
 - Public pages forward only the path. Next.js answers `RSC: 1` with a Flight
   payload and CloudFront ignores `Vary`, so a forwarded header could poison
   the HTML cache.

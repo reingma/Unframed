@@ -258,7 +258,10 @@ records why:
   get `public, max-age=0, s-maxage=31536000` from `src/edge-cache.mjs`, so
   CloudFront keeps them until `make invalidate`, which every publish and
   frontend deploy runs. `/preview/*` and `/admin/*` are never cached, and 5xx
-  answers are not kept. WAF blocks an IP after 300 requests in 5 minutes, or
+  answers are not kept. When its pointer check fails, the Go Lambda answers
+  from the snapshot in memory with `X-Snapshot-Stale: 1`, and a page built
+  from any such answer keeps Next.js's `no-store`, so CloudFront holds it for
+  at most a second. WAF blocks an IP after 300 requests in 5 minutes, or
   10 to `/admin/`.
 - Preview pages send `noindex, nofollow` and `no-referrer`, and their links
   stay under the preview prefix. A top-level content item with the slug

@@ -4,7 +4,11 @@ import type { AddressInfo } from "node:net";
 
 import { describe, expect, it } from "vitest";
 
-import { EDGE_CACHE_CONTROL, edgeCacheControl } from "./edge-cache.mjs";
+import {
+  EDGE_CACHE_CONTROL,
+  edgeCacheControl,
+  keepFromEdge,
+} from "./edge-cache.mjs";
 
 const NEXT_DYNAMIC = "private, no-cache, no-store, max-age=0, must-revalidate";
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -72,5 +76,38 @@ describe("edgeCacheControl", () => {
     } finally {
       server.close();
     }
+  });
+
+  it("keeps a marked answer from the edge, even after awaits", async () => {
+    const server = http.createServer(async (request, response) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (request.url === "/stale") {
+        await Promise.resolve();
+        (globalThis as unknown as Record<symbol, () => void>)[
+          Symbol.for("unframed.keepFromEdge")
+        ]();
+      }
+      response.setHeader("Cache-Control", NEXT_DYNAMIC);
+      response.end("ok");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const header = async (path: string) =>
+        (await fetch(`${base}${path}`)).headers.get("cache-control");
+      const [stale, fresh] = await Promise.all([
+        header("/stale"),
+        header("/fresh"),
+      ]);
+      expect(stale).toBe(NEXT_DYNAMIC);
+      expect(fresh).toBe(EDGE_CACHE_CONTROL);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("ignores a mark outside any request", () => {
+    expect(() => keepFromEdge()).not.toThrow();
   });
 });

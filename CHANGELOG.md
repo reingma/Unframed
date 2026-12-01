@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `make invalidate`, which `make publish-snapshot` and `make deploy-frontend`
   now run; `/preview/*`, `/admin/*` and 5xx answers are never kept. Next.js
   forwards CloudFront's `X-Amz-Cf-Id` to Go, and both log it as `cf_id`.
+  After a failed pointer check, Go marks its answers `X-Snapshot-Stale` and
+  logs `snapshot_stale`; pages built from them are not cached.
   `make check-edge` and `make perf-edge` check and measure an environment.
 
 - Next.js on Lambda: a Lambda Web Adapter container (x86_64, 2048 MB, 15 s,

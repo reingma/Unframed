@@ -19,8 +19,10 @@ missing="https://$domain/edge-check-$(date +%s)-$RANDOM"
 first=$(headers "$missing")
 second=$(headers "$missing")
 check "a public 404 is cached with s-maxage" "$(field cache-control <<<"$first")" "s-maxage=31536000"
-check "its first request misses" "$(field x-cache <<<"$first")" "^miss from cloudfront"
-check "its repeat hits" "$(field x-cache <<<"$second")" "^hit from cloudfront"
+# CloudFront labels a 404 "Error from cloudfront" whether or not it was cached;
+# an Age header shows the repeat came from the cache.
+check "its first request goes to the origin" "$(field x-cache <<<"$first")" "^(miss|error) from cloudfront"
+check "its repeat comes from the cache" "$(field x-cache <<<"$second") age=$(field age <<<"$second")" "^hit from cloudfront|age=[0-9]+$"
 
 preview="https://$domain/preview/not-a-valid-token/articles/"
 headers "$preview" >/dev/null

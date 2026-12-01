@@ -1,0 +1,156 @@
+name: Deploy
+
+# Ships code only, with a deploy role per environment (ADR 0013): staging
+# after CI passes on main, production once approved in its environment.
+# Terraform stays on Gabriel's machine.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit on main to deploy, such as an earlier one to roll back to (empty for the head of main)
+        required: false
+        type: string
+
+permissions: {}
+
+env:
+  GOEXPERIMENT: jsonv2
+  NEXT_TELEMETRY_DISABLED: "1"
+  AWS_ACCOUNT_ID: "171161589135"
+
+jobs:
+  build:
+    name: Build the Go Lambda
+    # Only CI runs for pushes to this repository's main, never pull requests.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: sha
+        name: Resolve the commit on main
+        env:
+          REQUESTED: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+        run: |
+          sha=$(git rev-parse --verify --end-of-options "$REQUESTED^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
+          git checkout --quiet "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: make build-lambda
+      # Production uploads these bytes, the ones staging tested.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-lambda
+          path: backend/bin/lambda/bootstrap.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  staging:
+    name: Deploy and check staging
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: staging
+      url: https://staging.blog.unframedworks.com
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: backend-lambda
+          path: backend/bin/lambda
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/unframed-staging-deploy
+          aws-region: sa-east-1
+      - name: Log in to public ECR for the Lambda Web Adapter image
+        run: aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
+      - run: make update-go ENV=staging
+      - run: make deploy-frontend ENV=staging
+        env:
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+      - run: make check-edge ENV=staging
+        env:
+          FUNCTION_URL: ${{ vars.FUNCTION_URL }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: make test-deployed ENV=staging
+      - name: Upload failure traces
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deployed-traces
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  production:
+    name: Deploy and check production
+    needs: [build, staging]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://blog.unframedworks.com
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: backend-lambda
+          path: backend/bin/lambda
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/unframed-production-deploy
+          aws-region: sa-east-1
+      - run: make update-go ENV=production
+      # Finds staging's image, tags it production-<sha> and ships it.
+      - run: make deploy-frontend ENV=production
+        env:
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+      - run: make check-edge ENV=production
+        env:
+          FUNCTION_URL: ${{ vars.FUNCTION_URL }}

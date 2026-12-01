@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go push-frontend deploy-frontend publish-snapshot invalidate check-edge perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go update-go push-frontend deploy-frontend publish-snapshot invalidate check-edge test-deployed perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -64,16 +64,24 @@ build-frontend:
 	cd frontend && npm run build
 
 # The Go Lambda and its snapshot bucket run in sa-east-1 (ADR 0010). These
-# targets use Gabriel's AWS credentials; ENG-60 moves deploy-go to CI.
+# targets run with Gabriel's AWS credentials or, in the Deploy workflow, with
+# the environment's deploy role (ADR 0013).
 APP_REGION := sa-east-1
 ENV_CHECK = @test -n "$(filter staging production,$(ENV))" || { echo "set ENV=staging or ENV=production"; exit 1; }
+DOMAIN_staging := staging.blog.unframedworks.com
+DOMAIN_production := blog.unframedworks.com
 
 build-lambda:
 	cd backend && GOEXPERIMENT=jsonv2 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -trimpath -o bin/lambda/bootstrap ./cmd/lambda
 	cd backend/bin/lambda && rm -f bootstrap.zip && zip -q bootstrap.zip bootstrap
 
 deploy-go: build-lambda
+	$(MAKE) --no-print-directory update-go ENV=$(ENV)
+
+# Ships the zip build-lambda left; the Deploy workflow builds it once per run.
+update-go:
 	$(ENV_CHECK)
+	@test -f backend/bin/lambda/bootstrap.zip || { echo "no backend/bin/lambda/bootstrap.zip; run make build-lambda"; exit 1; }
 	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-backend \
 		--zip-file fileb://backend/bin/lambda/bootstrap.zip --query 'join(` `, [FunctionName, CodeSha256])' --output text
 	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-backend
@@ -118,16 +126,23 @@ publish-snapshot:
 	$(MAKE) --no-print-directory invalidate ENV=$(ENV)
 
 # CloudFront keeps public pages until an invalidation (ADR 0012), so every
-# publish and frontend deploy ends with one. It does not wait for completion.
+# publish and frontend deploy ends with one, and waits until it completes.
+# DISTRIBUTION_ID skips the lookup, which the deploy role may not make.
 invalidate:
 	$(ENV_CHECK)
-	@id=$$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='unframed-$(ENV)-edge'].Id | [0]" --output text); \
+	@id=$${DISTRIBUTION_ID:-$$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='unframed-$(ENV)-edge'].Id | [0]" --output text)}; \
 		test -n "$$id" && test "$$id" != None || { echo "no CloudFront distribution unframed-$(ENV)-edge"; exit 1; }; \
-		aws cloudfront create-invalidation --distribution-id $$id --paths '/*' --query Invalidation.Id --output text
+		inv=$$(aws cloudfront create-invalidation --distribution-id $$id --paths '/*' --query Invalidation.Id --output text) && \
+		echo "invalidation $$inv" && aws cloudfront wait invalidation-completed --distribution-id $$id --id $$inv
 
 check-edge:
 	$(ENV_CHECK)
-	infra/terraform/check-edge.sh $(ENV)
+	EDGE_DOMAIN=$(DOMAIN_$(ENV)) infra/terraform/check-edge.sh $(ENV)
+
+# Content-independent browser checks against a deployed environment.
+test-deployed:
+	$(ENV_CHECK)
+	cd frontend && DEPLOYED_URL=https://$(DOMAIN_$(ENV)) npm run test:deployed
 
 perf-edge:
 	$(ENV_CHECK)

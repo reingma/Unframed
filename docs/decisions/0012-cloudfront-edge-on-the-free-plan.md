@@ -38,7 +38,8 @@ CachingOptimized policy would then keep pages for 1 second.
   viewer headers, for `X-Admin-Token` and the `x-amz-content-sha256` that
   origin access control needs on a POST. 5xx answers are never kept.
 - WAF blocks an IP after 300 requests in 5 minutes, counting assets (a page
-  load is about 8), and after 10 to `/admin/`.
+  load is about 8). The Free plan rejected a web ACL with a second rule
+  scoped to `/admin/`, so reload shares that limit.
 
 ## Consequences
 

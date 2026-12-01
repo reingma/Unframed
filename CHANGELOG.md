@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CloudFront edge per environment on the flat-rate Free plan: an ACM
   certificate and DNS records for the environment's domain, origin access
   control to the Next.js Function URL, and WAF blocking an IP after 300
-  requests in 5 minutes (10 for `/admin/`). Public pages are cached until
+  requests in 5 minutes. Public pages are cached until
   `make invalidate`, which `make publish-snapshot` and `make deploy-frontend`
   now run; `/preview/*`, `/admin/*` and 5xx answers are never kept. Next.js
   forwards CloudFront's `X-Amz-Cf-Id` to Go, and both log it as `cf_id`.

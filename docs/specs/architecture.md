@@ -261,8 +261,7 @@ records why:
   answers are not kept. When its pointer check fails, the Go Lambda answers
   from the snapshot in memory with `X-Snapshot-Stale: 1`, and a page built
   from any such answer keeps Next.js's `no-store`, so CloudFront holds it for
-  at most a second. WAF blocks an IP after 300 requests in 5 minutes, or
-  10 to `/admin/`.
+  at most a second. WAF blocks an IP after 300 requests in 5 minutes.
 - Preview pages send `noindex, nofollow` and `no-referrer`, and their links
   stay under the preview prefix. A top-level content item with the slug
   `preview` is unreachable on the public site, and neither is a published

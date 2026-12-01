@@ -122,8 +122,12 @@ passes on `main`: staging first, then production once approved
 It assumes `unframed-<env>-deploy`, which each environment's apply creates and
 which only a job in the GitHub environment of the same name can assume. The
 roles can update the two functions' code, push (staging) or retag
-(production) the image and invalidate the distribution, nothing else. To
-redeploy or roll back, run the workflow by hand with a commit on `main`.
+(production) the image and invalidate the distribution, nothing else. The
+token names the environment but not the branch, so each environment's
+deployment branch policy, `main` only, is what keeps other branches from
+assuming its role. To redeploy or roll back, run the workflow by hand with a
+commit on `main` that has the workflow; earlier releases roll back with the
+`make deploy-*` targets.
 
 The workflow does not read Terraform state. Set these variables on each
 GitHub environment from that environment's outputs:

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs the perf/README.md measurement procedure end to end: starts both
-# backends, runs every workload, then compresses the run into a perf/history
-# record and commits it. See `make perf-measure`.
+# Runs the perf/README.md measurement procedure end to end: installs the
+# frontend from its lockfile, starts both backends, runs every workload, then
+# compresses the run into a perf/history record and commits it. See
+# `make perf-measure`.
 #
 #   PERF_MACHINE=workstation-1 perf/measure.sh ENG-<n> [--push]
 set -euo pipefail
@@ -45,6 +46,7 @@ done
 
 run=${PERF_RUN:-perf/runs/$(date -u +%Y%m%dT%H%M%S)}
 
+npm --prefix frontend ci
 make build-backend
 make perf-content
 

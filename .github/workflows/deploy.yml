@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Commit on main to deploy, such as an earlier one to roll back to (empty for the head of main)
+        description: Commit on main to deploy, such as an earlier one to roll back to (empty for the tip of main)
         required: false
         type: string
 
@@ -37,6 +37,7 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
+      current: ${{ steps.sha.outputs.current }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -45,12 +46,21 @@ jobs:
       - id: sha
         name: Resolve the commit on main
         env:
-          REQUESTED: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+          REQUESTED: ${{ github.event.workflow_run.head_sha || inputs.sha || 'origin/main' }}
+          AUTOMATIC: ${{ github.event_name == 'workflow_run' }}
         run: |
           sha=$(git rev-parse --verify --end-of-options "$REQUESTED^{commit}")
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
           git checkout --quiet "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # A newer merge's run deploys instead, so a late build never moves
+          # staging back. Manual runs may roll back on purpose.
+          current=true
+          if [ "$AUTOMATIC" = true ] && [ "$sha" != "$(git rev-parse origin/main)" ]; then
+            current=false
+            echo "::notice::$sha is no longer the tip of main; its run skips the deploy"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: backend/go.mod
@@ -67,6 +77,7 @@ jobs:
   staging:
     name: Deploy and check staging
     needs: build
+    if: needs.build.outputs.current == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment:

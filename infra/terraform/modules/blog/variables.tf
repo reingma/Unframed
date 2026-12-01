@@ -39,3 +39,9 @@ variable "initial_image_tag" {
   type        = string
   default     = null
 }
+
+variable "rate_limit_per_ip" {
+  description = "Requests one IP may make in 5 minutes before the edge blocks it; a page load is about 8"
+  type        = number
+  default     = 300
+}

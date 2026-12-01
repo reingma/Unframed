@@ -35,6 +35,11 @@ type Snapshots interface {
 // its cached manifest on it, so every response that reads a snapshot sets it.
 const BuildIDHeader = "X-Build-ID"
 
+// SnapshotStaleHeader marks an answer from the snapshot in memory after the
+// pointer check failed, so it may be older than the published one. Next.js
+// keeps such pages out of the CloudFront cache.
+const SnapshotStaleHeader = "X-Snapshot-Stale"
+
 // StatusClientClosedRequest is logged when the client disconnects before a
 // response, following the nginx convention.
 const StatusClientClosedRequest = 499

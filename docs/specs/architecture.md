@@ -241,11 +241,28 @@ records why:
   aliases, invalid items and non-slug segments, is a 404 and is never cleaned. A preview token that is not 32 to 256
   characters of `[A-Za-z0-9_-]` is a 404 without a request to Go, and Go's
   public 404 for a wrong token is a 404 too.
-- Next.js serves `POST /admin/reload` by forwarding the `Authorization` header
-  to Go with a 10-second timeout and returning Go's status and body; an
-  unreachable Go is a 503. Next.js never reads the tokens.
+- Next.js serves `POST /admin/reload` by sending the viewer's `X-Admin-Token`
+  header to Go as `Authorization: Bearer <token>`, with a 10-second timeout,
+  and returning Go's status and body; an unreachable Go is a 503. The viewer
+  cannot use `Authorization` itself, because CloudFront's origin signature
+  occupies it. Next.js never checks or logs the tokens.
 - Each page request makes one correlation ID and sends it as `X-Request-ID` on
-  all its Go requests.
+  all its Go requests. A well-formed `X-Amz-Cf-Id` from CloudFront goes to Go
+  as well; Next.js failure and redirect logs and Go's request log carry it as
+  `cf_id`.
+- In AWS, CloudFront on the flat-rate Free plan is the only public entry
+  ([ADR 0012](../decisions/0012-cloudfront-edge-on-the-free-plan.md)). It
+  reaches the `AWS_IAM` Function URL through origin access control and
+  forwards only the path for public pages, never query strings, cookies or
+  viewer headers. Public GET and HEAD answers with status 200, 301, 308 or 404
+  get `public, max-age=0, s-maxage=31536000` from `src/edge-cache.mjs`, so
+  CloudFront keeps them until `make invalidate`, which every publish and
+  frontend deploy runs. `/preview/*` and `/admin/*` are never cached, and 5xx
+  answers are not kept. When its pointer check fails, the Go Lambda answers
+  from the snapshot in memory with `X-Snapshot-Stale: 1`, and a page built
+  from any such answer keeps Next.js's `no-store`, so CloudFront holds it for
+  at most a second. WAF blocks an IP after 300 requests in 5 minutes, or
+  10 to `/admin/`.
 - Preview pages send `noindex, nofollow` and `no-referrer`, and their links
   stay under the preview prefix. A top-level content item with the slug
   `preview` is unreachable on the public site, and neither is a published
@@ -254,7 +271,7 @@ records why:
 
 Remote event delivery,
 appearance configuration beyond the theme, S3 or other content providers,
-math, authentication, rate limiting and database storage are not implemented. The API has
+math, authentication and database storage are not implemented. The API has
 no generic response envelope, GraphQL/gRPC or code generation. Binary-response
 contracts remain undecided; see ADR 0001 rather than treating them as implemented features.
 

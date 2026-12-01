@@ -1,6 +1,11 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json/v2"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -58,4 +63,38 @@ func FuzzRedactPath(f *testing.F) {
 			t.Fatalf("redactPath(%q) = %q, which logs the token", p, got)
 		}
 	})
+}
+
+func TestObserveLogsOnlyAWellFormedCloudFrontID(t *testing.T) {
+	const valid = "Zo9gQ1i0Y8n3fB_xYz-AbCdEf0123456789abcdefghijklmnopq=="
+	for _, tc := range []struct {
+		name, header, want string
+		set                bool
+	}{
+		{name: "CloudFront ID", header: valid, want: valid, set: true},
+		{name: "absent"},
+		{name: "control characters", header: "abc\ndef", set: true},
+		{name: "spaces", header: "abc def", set: true},
+		{name: "too long", header: strings.Repeat("a", maxRequestIDLength+1), set: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			req := httptest.NewRequest(http.MethodGet, "/manifest", nil)
+			if tc.set {
+				req.Header.Set(CloudFrontIDHeader, tc.header)
+			}
+			Observe(http.NotFoundHandler(), logger).ServeHTTP(httptest.NewRecorder(), req)
+
+			var entry struct {
+				CloudFrontID *string `json:"cf_id"`
+			}
+			if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &entry); err != nil {
+				t.Fatalf("request log %q: %v", logs.String(), err)
+			}
+			if entry.CloudFrontID == nil || *entry.CloudFrontID != tc.want {
+				t.Fatalf("cf_id = %v, want %q in %s", entry.CloudFrontID, tc.want, logs.String())
+			}
+		})
+	}
 }

@@ -23,7 +23,7 @@ async function resolve({ params }: Props, logHit: boolean): Promise<SitePage> {
   if (!node) {
     const target = resolveRedirect(manifest.redirects, urlPath);
     if (!target) notFound();
-    if (logHit) logRedirect(urlPath, target);
+    if (logHit) await logRedirect(urlPath, target);
     permanentRedirect(target);
   }
   if (node.kind === "directory" && !node.hasIndex) {

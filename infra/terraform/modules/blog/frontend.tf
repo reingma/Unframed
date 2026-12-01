@@ -34,13 +34,6 @@ resource "aws_iam_role_policy" "frontend" {
   policy = data.aws_iam_policy_document.frontend.json
 }
 
-resource "aws_lambda_permission" "backend_from_frontend" {
-  statement_id  = "AllowFrontendInvoke"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.backend.function_name
-  principal     = aws_iam_role.frontend.arn
-}
-
 # Terraform creates the function from initial_image_tag and ignores the image
 # afterwards; `make deploy-frontend` ships code.
 resource "aws_lambda_function" "frontend" {

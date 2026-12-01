@@ -12,6 +12,10 @@ import (
 // RequestIDHeader carries the correlation ID from Next.js.
 const RequestIDHeader = "X-Request-ID"
 
+// CloudFrontIDHeader carries CloudFront's ID for the viewer request, which
+// Next.js passes on so Go's logs match CloudFront's.
+const CloudFrontIDHeader = "X-Amz-Cf-Id"
+
 const maxRequestIDLength = 128
 
 type requestKey struct{}
@@ -37,8 +41,8 @@ func requestIDAttr(ctx context.Context) slog.Attr {
 
 // Observe assigns each request a correlation ID, echoes it in the response
 // and logs the request's completion with the build ID that served it. A
-// valid incoming X-Request-ID is kept; otherwise one is generated. Logged
-// paths never contain the preview token.
+// valid incoming X-Request-ID is kept; otherwise one is generated. A valid
+// X-Amz-Cf-Id is logged as cf_id. Logged paths never contain the preview token.
 func Observe(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -58,6 +62,7 @@ func Observe(next http.Handler, logger *slog.Logger) http.Handler {
 			slog.Int("status", rec.status),
 			slog.Duration("duration", time.Since(start)),
 			slog.String("build_id", info.buildID),
+			slog.String("cf_id", cloudFrontID(r.Header.Get(CloudFrontIDHeader))),
 		)
 	})
 }
@@ -67,6 +72,21 @@ func requestID(incoming string) string {
 		return incoming
 	}
 	return rand.Text()
+}
+
+// cloudFrontID returns a well-formed CloudFront request ID, or "" for an
+// absent or untrusted value.
+func cloudFrontID(incoming string) string {
+	if len(incoming) > maxRequestIDLength {
+		return ""
+	}
+	for _, c := range []byte(incoming) {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '='
+		if !ok {
+			return ""
+		}
+	}
+	return incoming
 }
 
 func validRequestID(id string) bool {

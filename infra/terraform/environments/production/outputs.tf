@@ -17,3 +17,11 @@ output "frontend_function_name" {
 output "frontend_function_url" {
   value = module.blog.frontend_function_url
 }
+
+output "distribution_id" {
+  value = module.blog.distribution_id
+}
+
+output "distribution_domain" {
+  value = module.blog.distribution_domain
+}

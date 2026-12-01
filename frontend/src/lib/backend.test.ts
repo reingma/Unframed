@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const viewerHeaders = vi.hoisted(() => ({ current: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => viewerHeaders.current }));
 
 import {
   BackendError,
+  CLOUDFRONT_ID_HEADER,
   getArticle,
   getDiagnostics,
   getManifest,
@@ -30,6 +33,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 let errorLog: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  viewerHeaders.current = new Headers();
   vi.stubEnv("BACKEND_URL", "http://go.test:9000");
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
@@ -61,6 +65,28 @@ describe("backend requests", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
     const id = new Headers(init.headers).get(REQUEST_ID_HEADER);
     expect(id).toMatch(goRequestId);
+  });
+
+  it("passes CloudFront's request ID to Go and logs it on failure", async () => {
+    const cfId = "Zo9gQ1i0Y8n3fB_xYz-AbCdEf0123456789abcdefghijklmnopq==";
+    viewerHeaders.current = new Headers({ [CLOUDFRONT_ID_HEADER]: cfId });
+    fetchMock.mockImplementation(
+      async () => new Response("{}", { status: 500 }),
+    );
+    await expect(getManifest()).rejects.toBeInstanceOf(BackendError);
+    expect(
+      new Headers(lastRequest().init.headers).get(CLOUDFRONT_ID_HEADER),
+    ).toBe(cfId);
+    expect(JSON.parse(errorLog.mock.calls[0][0] as string).cf_id).toBe(cfId);
+  });
+
+  it("drops a malformed CloudFront request ID", async () => {
+    viewerHeaders.current = new Headers({ [CLOUDFRONT_ID_HEADER]: 'a b"c' });
+    fetchMock.mockImplementation(async () => Response.json(manifest));
+    await getManifest();
+    expect(
+      new Headers(lastRequest().init.headers).has(CLOUDFRONT_ID_HEADER),
+    ).toBe(false);
   });
 
   it("uses the local default when BACKEND_URL is unset", async () => {

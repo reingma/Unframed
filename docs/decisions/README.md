@@ -16,6 +16,7 @@ rather than silently rewriting its history.
 - [0009: Terraform roots and environments](0009-terraform-roots-and-environments.md)
 - [0010: production snapshot serving on Lambda](0010-production-snapshot-serving-on-lambda.md)
 - [0011: Next.js on Lambda](0011-nextjs-on-lambda.md)
+- [0012: CloudFront edge on the Free plan](0012-cloudfront-edge-on-the-free-plan.md)
 
 ## Engineering resources
 

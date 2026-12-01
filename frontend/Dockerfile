@@ -14,4 +14,5 @@ ENV NODE_ENV=production PORT=8080 HOSTNAME=0.0.0.0 \
     AWS_LWA_PORT=8080 AWS_LWA_READINESS_CHECK_PROTOCOL=tcp
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
-CMD ["node", "server.js"]
+COPY --from=build /app/src/edge-cache.mjs ./
+CMD ["node", "--import", "./edge-cache.mjs", "server.js"]

@@ -114,6 +114,16 @@ on `main`'s first-parent history whose content outside `perf/history/`
 matches the record's `content_hash`. Version 1 and 2 records predate the
 hash and only have their revision.
 
+## Through CloudFront
+
+`make perf-edge ENV=staging` measures a deployed environment, not a commit, so
+it writes no history record. Publish the 1,000-article site to staging, run
+`make invalidate ENV=staging`, wait 5 minutes without other requests, then
+run it from Brazil. It requests `ARTICLES` (default 100) articles linked from
+the home page twice each, keeps the pairs that were a miss then a hit, and
+prints both p95 TTFBs against the 300 ms miss and 100 ms hit budgets. Keep
+`2 * ARTICLES + 1` under the 300-request WAF limit.
+
 ## The merge gate
 
 Every pull request must append at least one record under `perf/history/`, and

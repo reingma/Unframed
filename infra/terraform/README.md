@@ -73,10 +73,45 @@ tested: `make deploy-frontend ENV=production` at the same commit pushes
 nothing and adds a `production-<sha>` tag. ECR keeps the newest 5 of those
 and the newest 20 other images, so staging pushes never expire production's
 image. Create production's function from a staging-tested tag, then run
-`make deploy-frontend ENV=production` once so its image gets that tag. The Function URL takes only SigV4-signed requests; until CloudFront
-(ENG-59), smoke-test with
-`curl --aws-sigv4 "aws:amz:sa-east-1:lambda" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" "$(terraform -chdir=infra/terraform/environments/staging output -raw frontend_function_url)"`
-(add `-H "x-amz-security-token: $AWS_SESSION_TOKEN"` for temporary credentials).
+`make deploy-frontend ENV=production` once so its image gets that tag. The Function URL takes only SigV4-signed requests. To call it directly, export
+the CLI's current credentials (profile or SSO) and sign with them:
+
+```sh
+eval "$(aws configure export-credentials --format env)"
+curl --aws-sigv4 "aws:amz:sa-east-1:lambda" \
+  --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" \
+  -H "x-amz-security-token: $AWS_SESSION_TOKEN" \
+  "$(terraform -chdir=infra/terraform/environments/staging output -raw frontend_function_url)"
+```
+
+Leave out the `-H` line for long-term keys, where `AWS_SESSION_TOKEN` is empty.
+
+## The CloudFront edge
+
+Each environment's apply creates a CloudFront distribution on the flat-rate
+Free plan, its WAF rate limits, an ACM certificate in `us-east-1` and the
+`A`/`AAAA` records for its domain ([ADR 0012](../../docs/decisions/0012-cloudfront-edge-on-the-free-plan.md)).
+The account must not be on the AWS Free Tier account plan, which cannot use
+flat-rate plans; the subscription then fails with a `ValidationException`.
+While the plan covers a distribution, CloudFront refuses to delete it or to
+remove its web ACL.
+
+After an apply, `make check-edge ENV=staging` checks caching, the HTTPS
+redirect, origin access control and that the Function URL rejects unsigned
+requests. `make invalidate ENV=<env>` clears every cached page;
+`make publish-snapshot` and `make deploy-frontend` run it at the end.
+`make perf-edge ENV=staging` measures misses and hits through CloudFront
+(see [perf/README.md](../../perf/README.md)).
+
+Reload takes the admin token in `X-Admin-Token`. CloudFront signs the POST
+for the Function URL, which needs the body's SHA-256, so send the empty body's:
+
+```sh
+curl -X POST "https://staging.blog.unframedworks.com/admin/reload" \
+  -H "X-Admin-Token: $(aws ssm get-parameter --region sa-east-1 --with-decryption \
+    --name /unframed/staging/admin-token --query Parameter.Value --output text)" \
+  -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+```
 
 ## Creating the state bucket from scratch
 

@@ -31,3 +31,13 @@ output "frontend_function_url" {
   description = "IAM-auth Function URL of the Next.js Lambda, CloudFront's origin"
   value       = aws_lambda_function_url.frontend.function_url
 }
+
+output "distribution_id" {
+  description = "CloudFront distribution ID, the target of make invalidate"
+  value       = aws_cloudfront_distribution.edge.id
+}
+
+output "distribution_domain" {
+  description = "CloudFront domain the environment's DNS records alias"
+  value       = aws_cloudfront_distribution.edge.domain_name
+}

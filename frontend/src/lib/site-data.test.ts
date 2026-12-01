@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const viewerHeaders = vi.hoisted(() => ({ current: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => viewerHeaders.current }));
 
 function golden(name: string): Record<string, unknown> {
   const url = new URL(
@@ -131,12 +133,12 @@ describe("site data", () => {
 });
 
 describe("admin reload", () => {
-  it("forwards Authorization and Go's answer", async () => {
+  it("forwards X-Admin-Token as a bearer token and Go's answer", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ error: "unauthorized" }, { status: 401 }),
     );
     const { reload } = await load();
-    expect(await reload("Bearer wrong")).toEqual({
+    expect(await reload("wrong")).toEqual({
       status: 401,
       body: '{"error":"unauthorized"}',
     });
@@ -146,13 +148,23 @@ describe("admin reload", () => {
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer wrong");
   });
 
+  it("sends no Authorization without a token", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: "unauthorized" }, { status: 401 }),
+    );
+    const { reload } = await load();
+    expect((await reload(null)).status).toBe(401);
+    const [, init] = fetchMock.mock.lastCall!;
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+  });
+
   it("answers 503 when Go is unreachable, without logging the token", async () => {
     fetchMock.mockImplementation(() =>
       Promise.reject(new TypeError("fetch failed")),
     );
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { reload } = await load();
-    expect((await reload("Bearer secret-admin-token")).status).toBe(503);
+    expect((await reload("secret-admin-token")).status).toBe(503);
     expect(JSON.stringify(errors.mock.calls)).not.toContain(
       "secret-admin-token",
     );

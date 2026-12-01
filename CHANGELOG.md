@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- CloudFront edge per environment on the flat-rate Free plan: an ACM
+  certificate and DNS records for the environment's domain, origin access
+  control to the Next.js Function URL, and WAF blocking an IP after 300
+  requests in 5 minutes (10 for `/admin/`). Public pages are cached until
+  `make invalidate`, which `make publish-snapshot` and `make deploy-frontend`
+  now run; `/preview/*`, `/admin/*` and 5xx answers are never kept. Next.js
+  forwards CloudFront's `X-Amz-Cf-Id` to Go, and both log it as `cf_id`.
+  `make check-edge` and `make perf-edge` check and measure an environment.
+
 - Next.js on Lambda: a Lambda Web Adapter container (x86_64, 2048 MB, 15 s,
   buffered) behind an `AWS_IAM` Function URL, created by Terraform from
   `initial_image_tag` and shipped with `make deploy-frontend`; its role may
@@ -127,6 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a reviewable Git-backed development environment blueprint with manual activation.
 
 ### Changed
+
+- `POST /admin/reload` takes the admin token in `X-Admin-Token` instead of
+  `Authorization`, which CloudFront's origin signature occupies; Next.js still
+  sends it to Go as a bearer token. The unused Lambda permission letting the
+  Next.js role invoke Go is removed; the role's own policy grants it.
 
 - Performance history records (schema version 3) are bound to the measured
   content by a `content_hash`, the git tree ID of everything outside

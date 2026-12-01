@@ -34,14 +34,20 @@ export default defineConfig({
     {
       command: `npm run start -- --hostname 127.0.0.1 --port ${port(SITE)}`,
       url: SITE,
-      env: { BACKEND_URL: BACKEND },
+      env: {
+        BACKEND_URL: BACKEND,
+        NODE_OPTIONS: "--import ./src/edge-cache.mjs",
+      },
       reuseExistingServer: false,
     },
     {
       // Every page of this server fails, so readiness is its startup line.
       command: `npm run start -- --hostname 127.0.0.1 --port ${port(SITE_WITHOUT_BACKEND)}`,
       wait: { stdout: /Ready in/ },
-      env: { BACKEND_URL: "http://127.0.0.1:18081" },
+      env: {
+        BACKEND_URL: "http://127.0.0.1:18081",
+        NODE_OPTIONS: "--import ./src/edge-cache.mjs",
+      },
       reuseExistingServer: false,
     },
   ],

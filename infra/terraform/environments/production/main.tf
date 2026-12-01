@@ -15,6 +15,10 @@ variable "initial_image_tag" {
 
 module "blog" {
   source = "../../modules/blog"
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
 
   environment             = "production"
   domain                  = "blog.unframedworks.com"

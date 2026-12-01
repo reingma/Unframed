@@ -54,7 +54,8 @@ resource "aws_acm_certificate_validation" "edge" {
 }
 
 # Every request counts toward the per-IP limit, assets included; one page
-# load is about 8 requests. Reload gets its own, tighter limit.
+# load is about 8 requests. Reload gets its own, tighter limit. Sampled
+# requests stay off: they would keep preview paths and X-Admin-Token values.
 resource "aws_wafv2_web_acl" "edge" {
   provider = aws.us_east_1
   name     = local.edge_name
@@ -83,7 +84,7 @@ resource "aws_wafv2_web_acl" "edge" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${local.edge_name}-rate-limit-per-ip"
-      sampled_requests_enabled   = true
+      sampled_requests_enabled   = false
     }
   }
 
@@ -122,14 +123,14 @@ resource "aws_wafv2_web_acl" "edge" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${local.edge_name}-rate-limit-admin-per-ip"
-      sampled_requests_enabled   = true
+      sampled_requests_enabled   = false
     }
   }
 
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = local.edge_name
-    sampled_requests_enabled   = true
+    sampled_requests_enabled   = false
   }
 }
 

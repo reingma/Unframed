@@ -10,8 +10,13 @@ articles=${ARTICLES:-100}
 domain=$(terraform -chdir="$(dirname "$0")/../infra/terraform/environments/$env" output -raw domain)
 base="https://$domain"
 
+# Articles are the nav links no other link sits under; "/" and section
+# listings are dropped, so only article pages enter the p95.
 mapfile -t paths < <(curl -sS "$base/" | grep -o 'href="/[^"#?]*"' | sed 's/^href="//; s/"$//' |
-  grep -v '^/_next/' | awk '!seen[$0]++' | head -n "$articles")
+  grep -v '^/_next/' | awk '!seen[$0]++ {links[++n] = $0}
+    END {for (i = 1; i <= n; i++) {leaf = links[i] != "/"
+      for (j = 1; j <= n && leaf; j++) if (index(links[j], links[i] "/") == 1) leaf = 0
+      if (leaf) print links[i]}}' | head -n "$articles")
 ((${#paths[@]})) || { echo "no article links on $base/"; exit 1; }
 
 misses=() hits=() unexpected=0

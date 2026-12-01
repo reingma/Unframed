@@ -54,8 +54,9 @@ resource "aws_acm_certificate_validation" "edge" {
 }
 
 # Every request counts toward the per-IP limit, assets included; one page
-# load is about 8 requests. Reload gets its own, tighter limit. Sampled
-# requests stay off: they would keep preview paths and X-Admin-Token values.
+# load is about 8 requests. The Free plan rejected a second rule scoped to
+# /admin/, so reload shares this limit. Sampled requests stay off: they would
+# keep preview paths and X-Admin-Token values.
 resource "aws_wafv2_web_acl" "edge" {
   provider = aws.us_east_1
   name     = local.edge_name
@@ -84,45 +85,6 @@ resource "aws_wafv2_web_acl" "edge" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${local.edge_name}-rate-limit-per-ip"
-      sampled_requests_enabled   = false
-    }
-  }
-
-  rule {
-    name     = "rate-limit-admin-per-ip"
-    priority = 2
-
-    action {
-      block {}
-    }
-
-    statement {
-      rate_based_statement {
-        limit                 = 10
-        evaluation_window_sec = 300
-        aggregate_key_type    = "IP"
-
-        scope_down_statement {
-          byte_match_statement {
-            positional_constraint = "STARTS_WITH"
-            search_string         = "/admin/"
-
-            field_to_match {
-              uri_path {}
-            }
-
-            text_transformation {
-              priority = 0
-              type     = "LOWERCASE"
-            }
-          }
-        }
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${local.edge_name}-rate-limit-admin-per-ip"
       sampled_requests_enabled   = false
     }
   }

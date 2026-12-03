@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Checks an environment's CloudFront edge after an apply (make check-edge
-# ENV=staging). It sends about 12 requests, well inside the per-IP rate limit.
+# Checks an environment's CloudFront edge after an apply or deploy (make
+# check-edge ENV=staging). It sends about 12 requests, well inside the per-IP
+# rate limit. EDGE_DOMAIN and FUNCTION_URL replace the Terraform outputs, which
+# the Deploy workflow cannot read.
 set -euo pipefail
 
 env=${1:?usage: check-edge.sh staging|production}
 root="$(dirname "$0")/environments/$env"
-domain=$(terraform -chdir="$root" output -raw domain)
-function_url=$(terraform -chdir="$root" output -raw frontend_function_url)
+domain=${EDGE_DOMAIN:-$(terraform -chdir="$root" output -raw domain)}
+function_url=${FUNCTION_URL:-$(terraform -chdir="$root" output -raw frontend_function_url)}
 failed=0
 
 check() { # check <description> <actual> <expected pattern>

@@ -119,13 +119,15 @@ and future rendering boundary.
   communication and the [Zod schemas](../../frontend/src/lib/documents.ts) of
   external responses. Internal components do not need Zod wrappers; Go retains
   backend validation responsibility.
-- [frontend/e2e](../../frontend/e2e) contains production integration tests.
+- [frontend/e2e](../../frontend/e2e) contains production integration tests;
+  [frontend/deployed](../../frontend/deployed) checks a deployed environment.
 - [infra/terraform](../../infra/terraform/README.md) owns the AWS Terraform: a
   `bootstrap` root for account-wide resources and one root per environment
   calling a shared module ([ADR 0009](../decisions/0009-terraform-roots-and-environments.md)).
   The module creates each environment's snapshot bucket and Go Lambda in
   `sa-east-1`; Terraform creates the function with placeholder code and
-  `make deploy-go` ships the real code.
+  `make deploy-go` ships the real code. It also creates the environment's
+  GitHub deploy role and its alarms, which email through SNS.
 - [.agents/skills](../../.agents/skills) contains repository-local methods and
   isolated examples, not another application module.
 
@@ -279,7 +281,12 @@ contracts remain undecided; see ADR 0001 rather than treating them as implemente
 [README](../../README.md#commands-and-verification) owns runnable setup and check
 instructions. [Makefile](../../Makefile) delegates to native commands, and
 [CI](../../.github/workflows/ci.yml) verifies the applications and isolated Go
-examples. There are no deployment jobs, cloud credentials or coverage-percentage gates.
+examples. The [Deploy workflow](../../.github/workflows/deploy.yml) ships code
+to staging after CI passes on `main` and to production after approval, with a
+GitHub OIDC role per environment and no stored AWS keys
+([ADR 0013](../decisions/0013-code-deploys-from-github-actions.md)). After each
+deploy it runs `make check-edge` and, on staging, the content-independent
+[deployed suite](../../frontend/deployed). There are no coverage-percentage gates.
 
 Behavior is exercised by the [health](../../backend/internal/health/handler_test.go),
 [content](../../backend/internal/content),

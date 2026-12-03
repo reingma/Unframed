@@ -45,3 +45,19 @@ variable "rate_limit_per_ip" {
   type        = number
   default     = 300
 }
+
+variable "frontend_repository_arn" {
+  description = "ARN of the Next.js ECR repository, which the deploy role may push to"
+  type        = string
+}
+
+variable "github_repository" {
+  description = "GitHub repository whose environment of the same name may assume the deploy role"
+  type        = string
+  default     = "reingma/Unframed"
+}
+
+variable "alarm_email" {
+  description = "Address the environment's alarms email; set it in terraform.tfvars"
+  type        = string
+}

@@ -98,8 +98,9 @@ remove its web ACL.
 
 After an apply, `make check-edge ENV=staging` checks caching, the HTTPS
 redirect, origin access control and that the Function URL rejects unsigned
-requests. `make invalidate ENV=<env>` clears every cached page;
-`make publish-snapshot` and `make deploy-frontend` run it at the end.
+requests. `make invalidate ENV=<env>` clears every cached page and waits until
+CloudFront finishes; `make publish-snapshot` and `make deploy-frontend` run it
+at the end.
 `make perf-edge ENV=staging` measures misses and hits through CloudFront
 (see [perf/README.md](../../perf/README.md)).
 
@@ -112,6 +113,60 @@ curl -X POST "https://staging.blog.unframedworks.com/admin/reload" \
     --name /unframed/staging/admin-token --query Parameter.Value --output text)" \
   -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 ```
+
+## Deploying from GitHub Actions
+
+The [Deploy workflow](../../.github/workflows/deploy.yml) ships code after CI
+passes on `main`: staging first, then production once approved
+([ADR 0013](../../docs/decisions/0013-code-deploys-from-github-actions.md)).
+It assumes `unframed-<env>-deploy`, which each environment's apply creates and
+which only a job in the GitHub environment of the same name can assume. The
+roles can update the two functions' code, push (staging) or retag
+(production) the image and invalidate the distribution, nothing else. The
+token names the environment but not the branch, so each environment's
+deployment branch policy, `main` only, is what keeps other branches from
+assuming its role. To redeploy or roll back, run the workflow by hand with a
+commit on `main` that has the workflow; earlier releases roll back with the
+`make deploy-*` targets.
+
+The workflow does not read Terraform state. Set these variables on each
+GitHub environment from that environment's outputs:
+
+| Variable | Output |
+| --- | --- |
+| `DISTRIBUTION_ID` | `distribution_id` |
+| `FUNCTION_URL` | `frontend_function_url` |
+
+Production waits for a required reviewer, set under Settings → Environments
+→ production. To confirm a role cannot change infrastructure, simulate it with
+your own credentials; every result should be `implicitDeny`:
+
+```sh
+aws iam simulate-principal-policy \
+  --policy-source-arn "$(terraform -chdir=infra/terraform/environments/staging output -raw deploy_role_arn)" \
+  --action-names iam:PassRole lambda:UpdateFunctionConfiguration s3:PutObject cloudfront:UpdateDistribution \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+```
+
+`make test-deployed ENV=staging` runs the workflow's browser checks from
+your machine.
+
+## Alarms
+
+Each environment emails `alarm_email`, set in its `terraform.tfvars` (copy
+`terraform.tfvars.example`), when a function crashes or times out or when at
+least 5% of the edge's answers are 5xx for 10 minutes. The Lambda alarms use
+a topic in `sa-east-1` and the CloudFront alarm one in `us-east-1`, so each
+apply sends two confirmation emails; alarms arrive only after you follow
+them. To test the path without breaking anything:
+
+```sh
+aws cloudwatch set-alarm-state --region sa-east-1 --alarm-name unframed-staging-backend-errors \
+  --state-value ALARM --state-reason "testing notifications"
+```
+
+The alarm returns to OK at its next evaluation. The monthly budget stays
+managed by hand.
 
 ## Creating the state bucket from scratch
 

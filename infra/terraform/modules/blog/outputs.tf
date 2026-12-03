@@ -41,3 +41,8 @@ output "distribution_domain" {
   description = "CloudFront domain the environment's DNS records alias"
   value       = aws_cloudfront_distribution.edge.domain_name
 }
+
+output "deploy_role_arn" {
+  description = "Role the Deploy workflow assumes for this environment"
+  value       = aws_iam_role.deploy.arn
+}

@@ -25,3 +25,7 @@ output "distribution_id" {
 output "distribution_domain" {
   value = module.blog.distribution_domain
 }
+
+output "deploy_role_arn" {
+  value = module.blog.deploy_role_arn
+}

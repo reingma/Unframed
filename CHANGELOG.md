@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Deploy workflow: after CI passes on `main`, GitHub Actions builds the Go zip
+  once, ships it and the commit's image to staging, then runs `check-edge` and
+  a content-independent Playwright suite (`make test-deployed`). Production
+  gets the same zip and image after approval in its GitHub environment. Each
+  environment's Terraform creates `unframed-<env>-deploy`, a GitHub OIDC role
+  that can update only code and invalidations, so GitHub stores no AWS keys.
+  Alarms email `alarm_email` when a function crashes or the edge serves 5% 5xx.
+  `make invalidate` now waits for the invalidation and accepts
+  `DISTRIBUTION_ID`; `make update-go` ships an already built zip.
+
 - CloudFront edge per environment on the flat-rate Free plan: an ACM
   certificate and DNS records for the environment's domain, origin access
   control to the Next.js Function URL, and WAF blocking an IP after 300

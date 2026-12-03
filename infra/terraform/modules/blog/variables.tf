@@ -54,7 +54,7 @@ variable "frontend_repository_arn" {
 variable "github_repository" {
   description = "GitHub repository whose environment of the same name may assume the deploy role"
   type        = string
-  default     = "reingma/Unframed"
+  default     = "reingma@151319449/Unframed@1412500196"
 }
 
 variable "alarm_email" {

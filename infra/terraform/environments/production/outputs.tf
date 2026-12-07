@@ -10,6 +10,10 @@ output "snapshot_bucket" {
   value = module.blog.snapshot_bucket
 }
 
+output "content_bucket" {
+  value = module.blog.content_bucket
+}
+
 output "frontend_function_name" {
   value = module.blog.frontend_function_name
 }

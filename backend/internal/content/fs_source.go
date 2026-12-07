@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -75,9 +76,21 @@ func (s *FSSource) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %q is not a regular file", ErrInvalidPath, name)
 	}
-	data, err := s.root.ReadFile(name)
+	if info.Size() > MaxFileBytes {
+		return nil, fmt.Errorf("%w: %q has %d bytes", ErrTooLarge, name, info.Size())
+	}
+	file, err := s.root.Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("read content file: %w", err)
+	}
+	defer file.Close()
+	// The file may grow after Lstat, so the read is bounded too.
+	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read content file: %w", err)
+	}
+	if len(data) > MaxFileBytes {
+		return nil, fmt.Errorf("%w: %q", ErrTooLarge, name)
 	}
 	return data, nil
 }

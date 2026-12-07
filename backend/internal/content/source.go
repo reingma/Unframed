@@ -12,6 +12,13 @@ import (
 // ErrInvalidPath reports a path that is not a content path of a Source.
 var ErrInvalidPath = errors.New("invalid content path")
 
+// ErrTooLarge reports a file larger than MaxFileBytes.
+var ErrTooLarge = errors.New("content file too large")
+
+// MaxFileBytes bounds what ReadFile returns from one file, so a stray huge
+// file fails as one unreadable item instead of exhausting a build's memory.
+const MaxFileBytes = 1 << 20
+
 // ConfigurationFile is the root and directory configuration file name.
 const ConfigurationFile = ".configuration"
 
@@ -22,9 +29,12 @@ type File struct {
 	Path    string
 	Size    int64
 	ModTime time.Time
+	// Version identifies the listed revision of the file when the source
+	// keeps revisions, such as an S3 version ID; it is empty otherwise.
+	Version string
 }
 
-// Source is a content tree: the local filesystem now, an object store later.
+// Source is a content tree: a local directory or an S3 bucket.
 //
 // Sources expose content paths only: regular files whose path segments are
 // not hidden (dot-prefixed), except files named ".configuration". Hidden
@@ -37,7 +47,8 @@ type Source interface {
 	// Files lists every content file, in no particular order.
 	Files(ctx context.Context) ([]File, error)
 	// ReadFile returns a file's contents. Paths that are not content paths
-	// fail with ErrInvalidPath; missing files fail with fs.ErrNotExist.
+	// fail with ErrInvalidPath, missing files with fs.ErrNotExist and files
+	// over MaxFileBytes with ErrTooLarge.
 	ReadFile(ctx context.Context, name string) ([]byte, error)
 }
 

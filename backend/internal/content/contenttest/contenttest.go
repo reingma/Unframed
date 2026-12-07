@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/reingma/Unframed/backend/internal/content"
+	"github.com/reingma/Unframed/backend/internal/content/s3source"
 )
 
 // MemSource is an in-memory content.Source keyed by path. It applies the same
@@ -43,6 +45,9 @@ func (m MemSource) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	data, ok := m[name]
 	if !ok {
 		return nil, fs.ErrNotExist
+	}
+	if len(data) > content.MaxFileBytes {
+		return nil, content.ErrTooLarge
 	}
 	return []byte(data), nil
 }
@@ -83,7 +88,19 @@ func NewFS(t testing.TB, files map[string]string) *content.FSSource {
 // Sources returns every content.Source implementation loaded with files.
 func Sources(t testing.TB, files map[string]string) map[string]content.Source {
 	t.Helper()
-	return map[string]content.Source{"fs": NewFS(t, files), "memory": MemSource(files)}
+	return map[string]content.Source{"fs": NewFS(t, files), "memory": MemSource(files), "s3": NewS3(t, files)}
+}
+
+// NewS3 writes files to a new in-memory Bucket, in pages of two versions so
+// listings paginate, and returns an s3source.Source over it.
+func NewS3(t testing.TB, files map[string]string) *s3source.Source {
+	t.Helper()
+	bucket := NewBucket("content")
+	bucket.PageSize = 2
+	for name, data := range files {
+		bucket.Put(name, data)
+	}
+	return s3source.New(bucket, bucket.Name, slog.New(slog.DiscardHandler))
 }
 
 // WithMaxAliases returns a copy of files in which every directory

@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go update-go push-frontend deploy-frontend publish-snapshot invalidate check-edge test-deployed perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go update-go push-frontend deploy-frontend upload-content publish-snapshot invalidate check-edge test-deployed perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -118,11 +118,22 @@ deploy-frontend: push-frontend
 	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-frontend
 	$(MAKE) --no-print-directory invalidate ENV=$(ENV)
 
-publish-snapshot:
+ACCOUNT_ID = $$(aws sts get-caller-identity --query Account --output text)
+
+# Uploads a content directory to the environment's versioned content bucket
+# (ADR 0014). Hidden files are skipped, but .configuration files are content.
+upload-content:
 	$(ENV_CHECK)
 	@test -n "$(CONTENT)" || { echo "set CONTENT to the content directory"; exit 1; }
-	cd backend && AWS_REGION=$(APP_REGION) GOEXPERIMENT=jsonv2 go run ./cmd/publish -content $(abspath $(CONTENT)) \
-		-bucket unframed-$(ENV)-snapshots-$$(aws sts get-caller-identity --query Account --output text)
+	aws s3 sync $(CONTENT) s3://unframed-$(ENV)-content-$(ACCOUNT_ID) --region $(APP_REGION) --delete \
+		--exclude '.*' --exclude '*/.*' --include '.configuration' --include '*/.configuration'
+
+# Builds the environment's content bucket, or the CONTENT directory if set.
+publish-snapshot:
+	$(ENV_CHECK)
+	cd backend && AWS_REGION=$(APP_REGION) GOEXPERIMENT=jsonv2 go run ./cmd/publish \
+		$(if $(CONTENT),-content $(abspath $(CONTENT)),-content-bucket unframed-$(ENV)-content-$(ACCOUNT_ID)) \
+		-bucket unframed-$(ENV)-snapshots-$(ACCOUNT_ID)
 	$(MAKE) --no-print-directory invalidate ENV=$(ENV)
 
 # CloudFront keeps public pages until an invalidation (ADR 0012), so every

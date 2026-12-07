@@ -22,7 +22,11 @@ and future rendering boundary.
   the liveness endpoint.
 - [backend/internal/content](../../backend/internal/content/manifest.go) owns the
   content domain types: the `Source` interface, names, configuration and the
-  manifest. `FSSource` reads a local directory confined with `os.Root`.
+  manifest. `FSSource` reads a local directory confined with `os.Root`;
+  [content/s3source](../../backend/internal/content/s3source/s3source.go)
+  reads an environment's versioned content bucket, pinning each read to the
+  version it listed ([ADR 0014](../decisions/0014-versioned-s3-content-bucket.md)).
+  Every source refuses files over 1 MiB.
   [content/scan](../../backend/internal/content/scan/scan.go) exports only `Scan`,
   which reads a `Source` into a validated manifest: the public navigation tree,
   an article index including drafts, each node's typed configuration and
@@ -97,7 +101,7 @@ and future rendering boundary.
   refuses equal tokens, answers 503 until a snapshot has loaded, and logs each
   invoke with the Lambda and correlation request IDs. Admin reload answers 503 there until the
   build Lambda exists. [backend/cmd/publish](../../backend/cmd/publish/main.go)
-  builds a content directory and publishes it.
+  builds a content directory or content bucket and publishes it.
   [ADR 0010](../decisions/0010-production-snapshot-serving-on-lambda.md)
   records the production serving rationale and the region split.
 - [backend/internal/perf](../../backend/internal/perf) and
@@ -124,7 +128,7 @@ and future rendering boundary.
 - [infra/terraform](../../infra/terraform/README.md) owns the AWS Terraform: a
   `bootstrap` root for account-wide resources and one root per environment
   calling a shared module ([ADR 0009](../decisions/0009-terraform-roots-and-environments.md)).
-  The module creates each environment's snapshot bucket and Go Lambda in
+  The module creates each environment's content and snapshot buckets and Go Lambda in
   `sa-east-1`; Terraform creates the function with placeholder code and
   `make deploy-go` ships the real code. It also creates the environment's
   GitHub deploy role and its alarms, which email through SNS.

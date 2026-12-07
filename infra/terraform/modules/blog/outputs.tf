@@ -22,6 +22,11 @@ output "snapshot_bucket" {
   value       = aws_s3_bucket.snapshots.id
 }
 
+output "content_bucket" {
+  description = "Versioned bucket holding the content tree, the target of make upload-content"
+  value       = aws_s3_bucket.content.id
+}
+
 output "frontend_function_name" {
   description = "Next.js Lambda name, the target of make deploy-frontend"
   value       = aws_lambda_function.frontend.function_name

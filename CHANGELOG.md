@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- S3 content source: each environment gets a private, versioned content
+  bucket, `unframed-<env>-content-<account>`, that keeps replaced versions for
+  90 days. `make upload-content ENV=… CONTENT=…` syncs a content directory to
+  it, and `make publish-snapshot ENV=…` without `CONTENT` now builds from it.
+  Builds read exactly the object versions they listed, so an upload in progress
+  never mixes into a build. Every source now refuses files over 1 MiB, which
+  appear as unreadable validation errors.
+
 - Deploy workflow: after CI passes on `main`, GitHub Actions builds the Go zip
   once, ships it and the commit's image to staging, then runs `check-edge` and
   a content-independent Playwright suite (`make test-deployed`). Production

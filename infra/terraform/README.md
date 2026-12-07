@@ -44,10 +44,19 @@ code changes. After the first apply of an environment:
 
 ```sh
 make deploy-go ENV=staging                         # build arm64 bootstrap, update-function-code
-make publish-snapshot ENV=staging CONTENT=content  # artifact first, then current.json
+make upload-content ENV=staging CONTENT=content    # sync the tree to the content bucket
+make publish-snapshot ENV=staging                  # build the bucket: artifact first, then current.json
 ```
 
-The function answers 503 until a snapshot is published. Terraform generates
+The function answers 503 until a snapshot is published.
+`make publish-snapshot ENV=staging CONTENT=dir` builds a local directory
+instead, such as the `make perf-content` fixture, without touching the bucket.
+
+The content bucket, `unframed-<env>-content-<account>`, is versioned
+([ADR 0014](../../docs/decisions/0014-versioned-s3-content-bucket.md)).
+`upload-content` runs `aws s3 sync --delete`, so files removed locally get
+delete markers; a replaced or deleted file stays restorable for 90 days with
+`aws s3api list-object-versions` and `copy-object` from its version. Terraform generates
 the preview and admin tokens and writes them as write-only SecureString
 parameters, `/unframed/<env>/preview-token` and `/unframed/<env>/admin-token`,
 so neither state nor plans contain them. The Lambda reads them at cold start.

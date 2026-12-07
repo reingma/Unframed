@@ -121,13 +121,15 @@ deploy-frontend: push-frontend
 ACCOUNT_ID = $$(aws sts get-caller-identity --query Account --output text)
 
 # Uploads a content directory to the environment's versioned content bucket
-# (ADR 0014). Hidden files are skipped, but .configuration files are content.
+# (ADR 0014). Hidden files and directories are skipped, but .configuration
+# files outside hidden directories are content. The last matching filter wins.
 upload-content:
 	$(ENV_CHECK)
 	@test -n "$(CONTENT)" || { echo "set CONTENT to the content directory"; exit 1; }
 	aws s3 sync $(CONTENT) s3://unframed-$(ENV)-content-$(ACCOUNT_ID) --region $(APP_REGION) --delete \
 		--no-follow-symlinks \
-		--exclude '.*' --exclude '*/.*' --include '.configuration' --include '*/.configuration'
+		--exclude '.*' --exclude '*/.*' --include '.configuration' --include '*/.configuration' \
+		--exclude '.*/*' --exclude '*/.*/*'
 
 # Builds the environment's content bucket, or the CONTENT directory if set.
 publish-snapshot:

@@ -126,7 +126,7 @@ ACCOUNT_ID = $$(aws sts get-caller-identity --query Account --output text)
 upload-content:
 	$(ENV_CHECK)
 	@test -n "$(CONTENT)" || { echo "set CONTENT to the content directory"; exit 1; }
-	aws s3 sync "$(CONTENT)" "s3://unframed-$(ENV)-content-$(ACCOUNT_ID)" --region $(APP_REGION) --delete \
+	aws s3 sync "$$(realpath "$(CONTENT)")" "s3://unframed-$(ENV)-content-$(ACCOUNT_ID)" --region $(APP_REGION) --delete \
 		--no-follow-symlinks \
 		--exclude '.*' --exclude '*/.*' --include '.configuration' --include '*/.configuration' \
 		--exclude '.*/*' --exclude '*/.*/*'

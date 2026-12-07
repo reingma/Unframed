@@ -126,6 +126,7 @@ upload-content:
 	$(ENV_CHECK)
 	@test -n "$(CONTENT)" || { echo "set CONTENT to the content directory"; exit 1; }
 	aws s3 sync $(CONTENT) s3://unframed-$(ENV)-content-$(ACCOUNT_ID) --region $(APP_REGION) --delete \
+		--no-follow-symlinks \
 		--exclude '.*' --exclude '*/.*' --include '.configuration' --include '*/.configuration'
 
 # Builds the environment's content bucket, or the CONTENT directory if set.

@@ -1,11 +1,13 @@
 // Command publish builds a content directory or an environment's content
 // bucket and publishes the snapshot to its S3 snapshot bucket: artifact first,
-// then the pointer.
+// then the pointer. Like the build Lambda, it flips the pointer only if no
+// other publish moved it during the build; then it fails, asking for a re-run.
 package main
 
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -16,8 +18,7 @@ import (
 
 	"github.com/reingma/Unframed/backend/internal/content"
 	"github.com/reingma/Unframed/backend/internal/content/s3source"
-	"github.com/reingma/Unframed/backend/internal/publish"
-	"github.com/reingma/Unframed/backend/internal/rebuild"
+	"github.com/reingma/Unframed/backend/internal/release"
 	"github.com/reingma/Unframed/backend/internal/s3snapshot"
 )
 
@@ -54,19 +55,18 @@ func run(ctx context.Context, root, contentBucket, bucket string) error {
 		defer dir.Close()
 		source = dir
 	}
-	snap, err := rebuild.FromSource(source, publish.NewLocal(), logger)(ctx)
-	if err != nil {
-		return err
+	result, err := release.Pipeline{Source: source, Snapshots: client, Bucket: bucket, Logger: logger}.Run(ctx)
+	if errors.Is(err, s3snapshot.ErrPointerChanged) {
+		return fmt.Errorf("another publish changed the pointer during this build; re-run to publish the newest content: %w", err)
 	}
-	published, err := s3snapshot.Publish(ctx, client, bucket, snap)
 	if err != nil {
 		return err
 	}
 	return json.MarshalWrite(os.Stdout, map[string]any{
-		"buildId":     published.BuildID,
-		"key":         published.Key,
-		"bytes":       published.Bytes,
-		"envelopes":   snap.Envelopes(),
-		"diagnostics": len(snap.Diagnostics()),
+		"buildId":     result.Published.BuildID,
+		"key":         result.Published.Key,
+		"bytes":       result.Published.Bytes,
+		"envelopes":   result.Envelopes,
+		"diagnostics": result.ValidationErrors,
 	})
 }

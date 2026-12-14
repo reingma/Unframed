@@ -14,6 +14,14 @@ output "content_bucket" {
   value = module.blog.content_bucket
 }
 
+output "build_queue_url" {
+  value = module.blog.build_queue_url
+}
+
+output "content_events_topic_arn" {
+  value = module.blog.content_events_topic_arn
+}
+
 output "frontend_function_name" {
   value = module.blog.frontend_function_name
 }

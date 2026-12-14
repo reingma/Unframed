@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
@@ -121,17 +122,46 @@ func TestServeMarksOnlyAnswersAfterAFailedCheck(t *testing.T) {
 	}
 }
 
-func TestUnavailableReloaderReportsServedSnapshot(t *testing.T) {
+func TestReloaderReportsServedSnapshot(t *testing.T) {
 	snap := buildSnapshot(t)
-	last := unavailableReloader{stalledStore{snap}}.Last()
+	last := queueReloader{snapshots: stalledStore{snap}}.Last()
 	if last.Err != nil || last.BuildID != snap.BuildID() || !last.Started.Equal(snap.BuiltAt()) || last.Envelopes != snap.Envelopes() {
 		t.Fatalf("last %+v, want snapshot %s", last, snap.BuildID())
 	}
-	if last := (unavailableReloader{stalledStore{}}).Last(); !errors.Is(last.Err, errNoSnapshot) {
+	if last := (queueReloader{snapshots: stalledStore{}}).Last(); !errors.Is(last.Err, errNoSnapshot) {
 		t.Fatalf("empty store last %+v", last)
 	}
-	if _, err := (unavailableReloader{stalledStore{snap}}).Reload(t.Context()); !errors.Is(err, api.ErrReloadUnavailable) {
-		t.Fatalf("reload err %v", err)
+}
+
+type fakeQueue struct {
+	err    error
+	bodies []string
+}
+
+func (f *fakeQueue) SendMessage(_ context.Context, in *sqs.SendMessageInput, _ ...func(*sqs.Options)) (*sqs.SendMessageOutput, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if aws.ToString(in.QueueUrl) != "https://queue" {
+		return nil, errors.New("wrong queue")
+	}
+	f.bodies = append(f.bodies, aws.ToString(in.MessageBody))
+	return &sqs.SendMessageOutput{MessageId: aws.String("m-1")}, nil
+}
+
+func TestReloadQueuesOneBuild(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	queue := &fakeQueue{}
+	outcome, err := queueReloader{queue: queue, url: "https://queue", logger: logger}.Reload(t.Context())
+	if err != nil || !outcome.Queued || len(queue.bodies) != 1 || queue.bodies[0] != reloadMessage {
+		t.Fatalf("outcome %+v err %v, sent %v", outcome, err, queue.bodies)
+	}
+	failing := queueReloader{queue: &fakeQueue{err: errors.New("throttled")}, url: "https://queue", logger: logger}
+	if _, err := failing.Reload(t.Context()); !errors.Is(err, api.ErrReloadUnavailable) {
+		t.Fatalf("failed send: %v", err)
+	}
+	if _, err := (queueReloader{logger: logger}).Reload(t.Context()); !errors.Is(err, api.ErrReloadUnavailable) {
+		t.Fatalf("no queue: %v", err)
 	}
 }
 

@@ -76,7 +76,11 @@ func (f *fakeS3) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*
 	if err := f.fail[key]; err != nil {
 		return nil, err
 	}
-	if _, exists := f.objects[key]; exists && aws.ToString(in.IfNoneMatch) == "*" {
+	obj, exists := f.objects[key]
+	if exists && aws.ToString(in.IfNoneMatch) == "*" {
+		return nil, statusError(412)
+	}
+	if match := aws.ToString(in.IfMatch); match != "" && (!exists || obj.etag != match) {
 		return nil, statusError(412)
 	}
 	data, err := io.ReadAll(in.Body)
@@ -85,7 +89,7 @@ func (f *fakeS3) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*
 	}
 	f.set(key, data)
 	f.puts = append(f.puts, key)
-	return &s3.PutObjectOutput{}, nil
+	return &s3.PutObjectOutput{ETag: aws.String(f.objects[key].etag)}, nil
 }
 
 func (f *fakeS3) set(key string, data []byte) {
@@ -131,7 +135,11 @@ func newStore(client ObjectGetter) *Store {
 
 func mustPublish(t testing.TB, s3 *fakeS3, snap *snapshot.Snapshot) {
 	t.Helper()
-	if _, err := Publish(context.Background(), s3, bucket, snap); err != nil {
+	rev, err := ReadRevision(context.Background(), s3, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(context.Background(), s3, bucket, snap, rev); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -164,6 +172,7 @@ func TestUnchangedPointerDoesNotReload(t *testing.T) {
 	s3 := newFakeS3()
 	snap := build(t, "Home")
 	mustPublish(t, s3, snap)
+	before := s3.getCount(PointerKey)
 	store := newStore(s3)
 	for i := range 5 {
 		loaded, err := store.Refresh(t.Context())
@@ -174,7 +183,7 @@ func TestUnchangedPointerDoesNotReload(t *testing.T) {
 	if n := s3.getCount(snapshotKey(snap.BuildID())); n != 1 {
 		t.Fatalf("artifact fetched %d times", n)
 	}
-	if n := s3.getCount(PointerKey); n != 5 {
+	if n := s3.getCount(PointerKey) - before; n != 5 {
 		t.Fatalf("pointer checked %d times, want once per refresh", n)
 	}
 }
@@ -249,7 +258,11 @@ func TestFailedUploadLeavesPointer(t *testing.T) {
 	mustPublish(t, s3, old)
 	next := build(t, "Next")
 	s3.fail[snapshotKey(next.BuildID())] = statusError(500)
-	if _, err := Publish(t.Context(), s3, bucket, next); err == nil {
+	rev, err := ReadRevision(t.Context(), s3, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(t.Context(), s3, bucket, next, rev); err == nil {
 		t.Fatal("publish succeeded despite failed upload")
 	}
 	store := newStore(s3)
@@ -263,8 +276,50 @@ func TestPublishNeverOverwritesArtifact(t *testing.T) {
 	snap := build(t, "Home")
 	mustPublish(t, s3, snap)
 	var status interface{ HTTPStatusCode() int }
-	if _, err := Publish(t.Context(), s3, bucket, snap); !errors.As(err, &status) || status.HTTPStatusCode() != 412 {
+	rev, err := ReadRevision(t.Context(), s3, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(t.Context(), s3, bucket, snap, rev); !errors.As(err, &status) || status.HTTPStatusCode() != 412 || errors.Is(err, ErrPointerChanged) {
 		t.Fatalf("republish: %v", err)
+	}
+}
+
+func TestPublishRefusesPointerFlippedSinceRevision(t *testing.T) {
+	s3 := newFakeS3()
+	first := build(t, "First")
+	stale, err := ReadRevision(t.Context(), s3, bucket)
+	if err != nil || stale != (Revision{}) {
+		t.Fatalf("revision of missing pointer: %v %v", stale, err)
+	}
+	mustPublish(t, s3, first)
+
+	// Both the zero revision and a revision read before the flip are stale.
+	for _, base := range []Revision{stale, {etag: `"0"`}} {
+		late := build(t, "Late")
+		if _, err := Publish(t.Context(), s3, bucket, late, base); !errors.Is(err, ErrPointerChanged) {
+			t.Fatalf("publish from stale revision %v: %v", base, err)
+		}
+	}
+	store := newStore(s3)
+	if _, err := store.Refresh(t.Context()); err != nil || store.Current().BuildID() != first.BuildID() {
+		t.Fatalf("pointer moved: %v", err)
+	}
+}
+
+func TestConcurrentConditionalWriteIsPointerChanged(t *testing.T) {
+	s3 := newFakeS3()
+	s3.fail[PointerKey] = statusError(409)
+	if _, err := Publish(t.Context(), s3, bucket, build(t, "Home"), Revision{}); !errors.Is(err, ErrPointerChanged) {
+		t.Fatalf("publish: %v", err)
+	}
+}
+
+func TestReadRevisionFailsOnUnreadablePointer(t *testing.T) {
+	s3 := newFakeS3()
+	s3.fail[PointerKey] = statusError(403)
+	if _, err := ReadRevision(t.Context(), s3, bucket); err == nil {
+		t.Fatal("read revision of a forbidden pointer succeeded")
 	}
 }
 

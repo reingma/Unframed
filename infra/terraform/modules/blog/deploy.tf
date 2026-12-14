@@ -1,6 +1,7 @@
 # The role GitHub Actions assumes to ship this environment's code (ADR 0013).
 # Only a job in the matching GitHub environment can assume it, and it can
-# update code and invalidate the cache but change no infrastructure.
+# update code, invalidate the cache and queue a rebuild but change no
+# infrastructure.
 
 locals {
   deploy_name = "${local.name_prefix}-deploy"
@@ -72,7 +73,12 @@ data "aws_iam_policy_document" "deploy" {
       "lambda:GetFunction",
       "lambda:GetFunctionConfiguration",
     ]
-    resources = [aws_lambda_function.frontend.arn, aws_lambda_function.backend.arn]
+    resources = [aws_lambda_function.frontend.arn, aws_lambda_function.backend.arn, aws_lambda_function.build.arn]
+  }
+  statement {
+    sid       = "QueueRebuild"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.builds.arn]
   }
   statement {
     sid       = "InvalidateEdge"

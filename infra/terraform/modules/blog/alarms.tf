@@ -1,6 +1,6 @@
 # Alarms that email var.alarm_email (ENG-60). Each watches one standard
-# metric, so the six across both environments stay inside CloudWatch's free
-# 10 alarms. A failed deploy or invalidation fails its GitHub Actions run.
+# metric, so the eight across both environments, with build.tf's, stay inside
+# CloudWatch's free 10 alarms. A failed deploy or invalidation fails its GitHub Actions run.
 
 # CloudFront metrics live in us-east-1, and an alarm notifies a topic in its
 # own region, so each region has a topic.
@@ -34,6 +34,8 @@ resource "aws_cloudwatch_metric_alarm" "function_errors" {
     frontend = aws_lambda_function.frontend.function_name
     backend  = aws_lambda_function.backend.function_name
   }
+  # The build Lambda's failures are retried; build.tf alarms on the ones that
+  # exhaust their retries.
 
   alarm_name          = "${each.value}-errors"
   alarm_description   = "${each.value} crashed or timed out"

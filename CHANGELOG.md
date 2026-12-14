@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Upload-triggered builds: uploads and deletes in an environment's content
+  bucket queue a build in `unframed-<env>-builds`, which batches them for 10
+  seconds. The new build Lambda, `unframed-<env>-build`, builds the whole
+  bucket, publishes the snapshot, invalidates the distribution and publishes
+  every build event to the `unframed-<env>-content-events` SNS topic.
+  `alarm_email` gets each `validation.failed` event. A build that fails 3
+  times lands in a failure queue that alarms. Publishes now flip
+  `current.json` only if no other build published in the meantime, so the
+  newest content wins; `make publish-snapshot` fails with a request to re-run
+  instead. On AWS, `POST /admin/reload` queues a build and returns
+  `202 {"queued":true}`, and each Go deploy queues one, so rendering changes go
+  live without an upload. `make build-lambda` builds both Go zips, `make
+  update-go` ships both, and `make queue-rebuild ENV=…` queues a build.
+
 - S3 content source: each environment gets a private, versioned content
   bucket, `unframed-<env>-content-<account>`, that keeps replaced versions for
   90 days. `make upload-content ENV=… CONTENT=…` syncs a content directory to

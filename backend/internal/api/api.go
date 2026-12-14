@@ -1,6 +1,6 @@
 // Package api serves the current build snapshot as JSON: the manifest,
 // published article envelopes, token-gated previews and diagnostics, and a
-// token-gated synchronous reload. Requests read only the snapshot, never the
+// token-gated reload. Requests read only the snapshot, never the
 // content source.
 package api
 
@@ -44,7 +44,8 @@ const SnapshotStaleHeader = "X-Snapshot-Stale"
 // response, following the nginx convention.
 const StatusClientClosedRequest = 499
 
-// ErrReloadUnavailable reports that this deployment cannot run reloads yet.
+// ErrReloadUnavailable reports that this deployment cannot run or queue a
+// reload now.
 var ErrReloadUnavailable = errors.New("reload not available")
 
 // Reloader runs reloads and reports the latest build outcome.
@@ -225,7 +226,8 @@ func newLastBuild(o rebuild.Outcome) lastBuild {
 	return last
 }
 
-// Reload runs a build that starts after the request and reports it. Only
+// Reload runs a build that starts after the request and reports it, or
+// answers 202 when the Reloader queued the build to run elsewhere. Only
 // "Authorization: Bearer <admin token>" authorizes it.
 func (h *Handler) Reload(w http.ResponseWriter, r *http.Request) {
 	if !h.admin.enabled() {
@@ -253,6 +255,8 @@ func (h *Handler) Reload(w http.ResponseWriter, r *http.Request) {
 		// The client went away; nobody reads the response, but the request
 		// log records it as closed by the client.
 		w.WriteHeader(StatusClientClosedRequest)
+	case outcome.Queued:
+		h.writeJSON(w, r, http.StatusAccepted, queuedResponse{Queued: true})
 	default:
 		setBuildID(r.Context(), outcome.BuildID)
 		h.writeJSON(w, r, http.StatusOK, reloadResponse{
@@ -267,6 +271,10 @@ type reloadResponse struct {
 	BuildID          string `json:"buildId"`
 	Envelopes        int    `json:"envelopes"`
 	ValidationErrors int    `json:"validationErrors"`
+}
+
+type queuedResponse struct {
+	Queued bool `json:"queued"`
 }
 
 type errorBody struct {

@@ -64,6 +64,9 @@ type Outcome struct {
 	Envelopes        int
 	ValidationErrors int
 	Err              error
+	// Queued reports that the build was handed to a queue and runs later
+	// elsewhere; the build fields are then empty.
+	Queued bool
 }
 
 // Notifier reports content changes by calling changed until ctx ends. The

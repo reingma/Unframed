@@ -27,12 +27,15 @@ type bucketVersion struct {
 	deleted bool
 }
 
-// Bucket is an in-memory versioned S3 bucket implementing s3source.Client.
-// Listings come in pages of PageSize versions, ordered as S3 orders them: by
-// key, newest version first.
+// Bucket is an in-memory versioned S3 bucket implementing s3source.Client
+// and s3snapshot.Client. Listings come in pages of PageSize versions, ordered
+// as S3 orders them: by key, newest version first. Each version's ETag is its
+// quoted version ID, and conditional reads and writes behave as S3's do.
 type Bucket struct {
 	Name     string
 	PageSize int
+	// FailPut injects an error for writes of a key. Set it before use.
+	FailPut map[string]error
 
 	mu       sync.Mutex
 	versions map[string][]bucketVersion // newest last
@@ -42,8 +45,10 @@ type Bucket struct {
 
 // NewBucket returns an empty bucket named name.
 func NewBucket(name string) *Bucket {
-	return &Bucket{Name: name, PageSize: 1000, versions: map[string][]bucketVersion{}}
+	return &Bucket{Name: name, PageSize: 1000, FailPut: map[string]error{}, versions: map[string][]bucketVersion{}}
 }
+
+func (v bucketVersion) etag() string { return `"` + v.id + `"` }
 
 // Put writes a new version of key and returns its version ID.
 func (b *Bucket) Put(key, data string) string {
@@ -141,5 +146,41 @@ func (b *Bucket) GetObject(ctx context.Context, in *s3.GetObjectInput, _ ...func
 		return nil, StatusError(404)
 	}
 	v := versions[i]
-	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(v.data)), VersionId: aws.String(v.id)}, nil
+	if aws.ToString(in.IfNoneMatch) == v.etag() {
+		return nil, StatusError(304)
+	}
+	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(v.data)), VersionId: aws.String(v.id), ETag: aws.String(v.etag())}, nil
+}
+
+// PutObject writes a new version of a key. If-None-Match: * refuses an
+// existing key and If-Match refuses any but the current ETag, with 412.
+func (b *Bucket) PutObject(ctx context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(in.Body)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if aws.ToString(in.Bucket) != b.Name {
+		return nil, StatusError(403)
+	}
+	key := aws.ToString(in.Key)
+	if err := b.FailPut[key]; err != nil {
+		return nil, err
+	}
+	versions := b.versions[key]
+	exists := len(versions) > 0 && !versions[len(versions)-1].deleted
+	if exists && aws.ToString(in.IfNoneMatch) == "*" {
+		return nil, StatusError(412)
+	}
+	if match := aws.ToString(in.IfMatch); match != "" && (!exists || versions[len(versions)-1].etag() != match) {
+		return nil, StatusError(412)
+	}
+	b.next++
+	v := bucketVersion{id: "v" + strconv.Itoa(b.next), data: data}
+	b.versions[key] = append(versions, v)
+	return &s3.PutObjectOutput{ETag: aws.String(v.etag()), VersionId: aws.String(v.id)}, nil
 }

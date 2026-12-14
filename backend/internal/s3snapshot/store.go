@@ -115,7 +115,10 @@ func (s *Store) get(ctx context.Context, in *s3.GetObjectInput) ([]byte, string,
 
 // isNotModified reports S3's 304 answer to If-None-Match, which the SDK
 // returns as an error carrying the HTTP status.
-func isNotModified(err error) bool {
+func isNotModified(err error) bool { return hasStatus(err, 304) }
+
+// hasStatus reports whether err carries the HTTP status code.
+func hasStatus(err error, code int) bool {
 	var status interface{ HTTPStatusCode() int }
-	return errors.As(err, &status) && status.HTTPStatusCode() == 304
+	return errors.As(err, &status) && status.HTTPStatusCode() == code
 }

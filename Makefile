@@ -1,4 +1,4 @@
-.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go update-go push-frontend deploy-frontend upload-content publish-snapshot invalidate check-edge test-deployed perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
+.PHONY: setup dev-backend dev-frontend fmt check check-backend check-frontend check-skills check-perf check-terraform test test-backend test-frontend test-skills build build-backend build-frontend build-lambda deploy-go update-go queue-rebuild push-frontend deploy-frontend upload-content publish-snapshot invalidate check-edge test-deployed perf-edge test-e2e perf-build perf-run perf-run-frontend perf-record perf-compare perf-report perf-gate perf-content perf-locate perf-measure
 
 GO_SKILL_FILES := $(wildcard .agents/skills/go-engineering/assets/*.go)
 
@@ -71,20 +71,38 @@ ENV_CHECK = @test -n "$(filter staging production,$(ENV))" || { echo "set ENV=st
 DOMAIN_staging := staging.blog.unframedworks.com
 DOMAIN_production := blog.unframedworks.com
 
+# Two Go Lambdas: cmd/lambda serves the API as unframed-<env>-backend, and
+# cmd/build is the build Lambda, unframed-<env>-build (ADR 0015).
+GO_LAMBDAS := lambda:backend build:build
+
 build-lambda:
-	cd backend && GOEXPERIMENT=jsonv2 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -trimpath -o bin/lambda/bootstrap ./cmd/lambda
-	cd backend/bin/lambda && rm -f bootstrap.zip && zip -q bootstrap.zip bootstrap
+	@for cmd in $(foreach l,$(GO_LAMBDAS),$(firstword $(subst :, ,$(l)))); do \
+		echo "building backend/bin/$$cmd/bootstrap.zip"; \
+		(cd backend && GOEXPERIMENT=jsonv2 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -trimpath -o bin/$$cmd/bootstrap ./cmd/$$cmd) && \
+		(cd backend/bin/$$cmd && rm -f bootstrap.zip && zip -q bootstrap.zip bootstrap) || exit 1; \
+	done
 
 deploy-go: build-lambda
 	$(MAKE) --no-print-directory update-go ENV=$(ENV)
+	$(MAKE) --no-print-directory queue-rebuild ENV=$(ENV)
 
-# Ships the zip build-lambda left; the Deploy workflow builds it once per run.
+# Ships the zips build-lambda left; the Deploy workflow builds them once per run.
 update-go:
 	$(ENV_CHECK)
-	@test -f backend/bin/lambda/bootstrap.zip || { echo "no backend/bin/lambda/bootstrap.zip; run make build-lambda"; exit 1; }
-	aws lambda update-function-code --region $(APP_REGION) --function-name unframed-$(ENV)-backend \
-		--zip-file fileb://backend/bin/lambda/bootstrap.zip --query 'join(` `, [FunctionName, CodeSha256])' --output text
-	aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name unframed-$(ENV)-backend
+	@for pair in $(GO_LAMBDAS); do \
+		cmd=$${pair%%:*}; fn=unframed-$(ENV)-$${pair#*:}; \
+		test -f backend/bin/$$cmd/bootstrap.zip || { echo "no backend/bin/$$cmd/bootstrap.zip; run make build-lambda"; exit 1; }; \
+		aws lambda update-function-code --region $(APP_REGION) --function-name $$fn \
+			--zip-file fileb://backend/bin/$$cmd/bootstrap.zip --query 'join(` `, [FunctionName, CodeSha256])' --output text && \
+		aws lambda wait function-updated-v2 --region $(APP_REGION) --function-name $$fn || exit 1; \
+	done
+
+# Asks the build Lambda to rebuild from the content bucket, so a Go deploy that
+# changes rendering goes live without an upload.
+queue-rebuild:
+	$(ENV_CHECK)
+	aws sqs send-message --region $(APP_REGION) --queue-url https://sqs.$(APP_REGION).amazonaws.com/$(ACCOUNT_ID)/unframed-$(ENV)-builds \
+		--message-body '{"trigger":"deploy"}' --query MessageId --output text
 
 # The Next.js image is tagged with the commit, so the worktree must be clean.
 # Staging pushes it; production reuses the same tag.

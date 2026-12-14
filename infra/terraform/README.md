@@ -39,16 +39,25 @@ AWS console.
 
 ## Shipping the Go Lambda
 
-Terraform creates `unframed-<env>-backend` with placeholder code and ignores
+Terraform creates `unframed-<env>-backend`, the serving Lambda, and
+`unframed-<env>-build`, the build Lambda, with placeholder code and ignores
 code changes. After the first apply of an environment:
 
 ```sh
-make deploy-go ENV=staging                         # build arm64 bootstrap, update-function-code
-make upload-content ENV=staging CONTENT=content    # sync the tree to the content bucket
-make publish-snapshot ENV=staging                  # build the bucket: artifact first, then current.json
+make deploy-go ENV=staging                         # build both arm64 zips, update both functions, queue a rebuild
+make upload-content ENV=staging CONTENT=content    # sync the tree; the upload triggers a build
 ```
 
-The function answers 503 until a snapshot is published.
+The serving function answers 503 until a snapshot is published.
+Uploads and deletes in the content bucket send events to the
+`unframed-<env>-builds` queue, which batches them for 10 seconds; each batch
+runs one build of the whole bucket that publishes the snapshot, flips
+`current.json`, invalidates the distribution and publishes its events
+([ADR 0015](../../docs/decisions/0015-upload-triggered-builds.md)). Watch it
+with `aws logs tail --region sa-east-1 --follow /aws/lambda/unframed-staging-build`.
+`make queue-rebuild ENV=staging` asks for a build without an upload.
+`make publish-snapshot ENV=staging` still builds the bucket from your machine,
+and fails without flipping if another build published meanwhile; re-run it.
 `make publish-snapshot ENV=staging CONTENT=dir` builds a local directory
 instead, such as the `make perf-content` fixture, without touching the bucket.
 
@@ -113,7 +122,8 @@ at the end.
 `make perf-edge ENV=staging` measures misses and hits through CloudFront
 (see [perf/README.md](../../perf/README.md)).
 
-Reload takes the admin token in `X-Admin-Token`. CloudFront signs the POST
+Reload queues a build and answers `202 {"queued":true}`; the build goes
+live like an upload's. It takes the admin token in `X-Admin-Token`. CloudFront signs the POST
 for the Function URL, which needs the body's SHA-256, so send the empty body's:
 
 ```sh
@@ -130,8 +140,10 @@ passes on `main`: staging first, then production once approved
 ([ADR 0013](../../docs/decisions/0013-code-deploys-from-github-actions.md)).
 It assumes `unframed-<env>-deploy`, which each environment's apply creates and
 which only a job in the GitHub environment of the same name can assume. The
-roles can update the two functions' code, push (staging) or retag
-(production) the image and invalidate the distribution, nothing else. The
+roles can update the three functions' code, push (staging) or retag
+(production) the image, invalidate the distribution and send a rebuild
+message to the build queue, nothing else. After shipping the Go zips, each
+deploy queues a rebuild, so rendering changes go live without an upload. The
 token names the environment but not the branch, so each environment's
 deployment branch policy, `main` only, is what keeps other branches from
 assuming its role. To redeploy or roll back, run the workflow by hand with a
@@ -164,17 +176,23 @@ your machine.
 
 Each environment emails `alarm_email`, set in its `terraform.tfvars` (copy
 `terraform.tfvars.example`), when a function crashes or times out or when at
-least 5% of the edge's answers are 5xx for 10 minutes. The Lambda alarms use
+least 5% of the edge's answers are 5xx for 10 minutes, or when a build
+request fails all 3 attempts and lands in `unframed-<env>-builds-failed`. The Lambda alarms use
 a topic in `sa-east-1` and the CloudFront alarm one in `us-east-1`, so each
-apply sends two confirmation emails; alarms arrive only after you follow
-them. To test the path without breaking anything:
+apply sends two confirmation emails, plus a third for the content-events
+topic, which emails each `validation.failed` event of a build: the file and
+why it failed. A file that stays invalid emails again on every build.
+Notifications arrive only after you follow the links. To test the path without breaking anything:
 
 ```sh
 aws cloudwatch set-alarm-state --region sa-east-1 --alarm-name unframed-staging-backend-errors \
   --state-value ALARM --state-reason "testing notifications"
 ```
 
-The alarm returns to OK at its next evaluation. The monthly budget stays
+The alarm returns to OK at its next evaluation. The failure queue's alarm is
+`unframed-staging-builds-failed`. After fixing what failed a build, look at the
+message with `aws sqs receive-message`, then purge the failure queue or
+redrive it with `aws sqs start-message-move-task`. The monthly budget stays
 managed by hand.
 
 ## Creating the state bucket from scratch

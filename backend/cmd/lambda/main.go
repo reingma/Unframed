@@ -1,6 +1,7 @@
 // Command lambda serves the content API as an AWS Lambda function. The
 // Next.js server invokes it with Function URL events through Lambda Invoke;
-// it has no public URL. It serves the snapshot the S3 pointer names.
+// it has no public URL. It serves the snapshot the S3 pointer names, and
+// admin reload queues a build for the build Lambda.
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
@@ -60,7 +62,11 @@ func initialize(ctx context.Context, logger *slog.Logger) (func(context.Context,
 	store := s3snapshot.NewStore(s3.NewFromConfig(cfg), bucket, logger)
 	// A failed first load is logged by the store; requests retry it.
 	store.Refresh(ctx)
-	routes := api.Observe(router.New(api.New(store, unavailableReloader{store}, preview, admin, logger)), logger)
+	reloads := queueReloader{snapshots: store, logger: logger}
+	if url := os.Getenv("BUILD_QUEUE_URL"); url != "" {
+		reloads.queue, reloads.url = sqs.NewFromConfig(cfg), url
+	}
+	routes := api.Observe(router.New(api.New(store, reloads, preview, admin, logger)), logger)
 	return serve(store, routes, logger), nil
 }
 
@@ -165,15 +171,38 @@ var errNoSnapshot = errors.New("no snapshot available")
 // triggerPublish names a snapshot that a publisher wrote to S3.
 const triggerPublish rebuild.Trigger = "publish"
 
-// unavailableReloader stands in until the build Lambda can run reloads. Its
-// last build is the published snapshot currently served.
-type unavailableReloader struct{ snapshots api.Snapshots }
+// reloadMessage asks the build Lambda for a build. The build reads only the
+// message's arrival; the trigger names it in the build's log.
+const reloadMessage = `{"trigger":"reload"}`
 
-func (unavailableReloader) Reload(context.Context) (rebuild.Outcome, error) {
-	return rebuild.Outcome{}, api.ErrReloadUnavailable
+type queueSender interface {
+	SendMessage(ctx context.Context, in *sqs.SendMessageInput, opts ...func(*sqs.Options)) (*sqs.SendMessageOutput, error)
 }
 
-func (r unavailableReloader) Last() rebuild.Outcome {
+// queueReloader queues reloads for the build Lambda, which publishes a
+// snapshot the next pointer check serves. Without a queue, reload is
+// unavailable. Its last build is the published snapshot currently served.
+type queueReloader struct {
+	snapshots api.Snapshots
+	queue     queueSender
+	url       string
+	logger    *slog.Logger
+}
+
+func (r queueReloader) Reload(ctx context.Context) (rebuild.Outcome, error) {
+	if r.queue == nil {
+		return rebuild.Outcome{}, api.ErrReloadUnavailable
+	}
+	out, err := r.queue.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(r.url), MessageBody: aws.String(reloadMessage)})
+	if err != nil {
+		r.logger.ErrorContext(ctx, "failed to queue reload build", "error", err)
+		return rebuild.Outcome{}, fmt.Errorf("%w: queue build: %w", api.ErrReloadUnavailable, err)
+	}
+	r.logger.InfoContext(ctx, "reload build queued", "message_id", aws.ToString(out.MessageId))
+	return rebuild.Outcome{Trigger: rebuild.TriggerReload, Queued: true}, nil
+}
+
+func (r queueReloader) Last() rebuild.Outcome {
 	snap := r.snapshots.Current()
 	if snap == nil {
 		return rebuild.Outcome{Trigger: triggerPublish, Err: errNoSnapshot}

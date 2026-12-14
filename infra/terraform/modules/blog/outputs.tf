@@ -27,6 +27,21 @@ output "content_bucket" {
   value       = aws_s3_bucket.content.id
 }
 
+output "build_function_name" {
+  description = "Build Lambda name, which the build queue invokes"
+  value       = aws_lambda_function.build.function_name
+}
+
+output "build_queue_url" {
+  description = "Queue of content events and rebuild requests, the target of make queue-rebuild"
+  value       = aws_sqs_queue.builds.url
+}
+
+output "content_events_topic_arn" {
+  description = "SNS topic receiving each build's article.published and validation.failed events"
+  value       = aws_sns_topic.content_events.arn
+}
+
 output "frontend_function_name" {
   description = "Next.js Lambda name, the target of make deploy-frontend"
   value       = aws_lambda_function.frontend.function_name

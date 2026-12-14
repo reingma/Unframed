@@ -119,6 +119,11 @@ data "aws_iam_policy_document" "backend" {
     ]
   }
   statement {
+    sid       = "QueueReloads"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.builds.arn]
+  }
+  statement {
     sid       = "ReadTokens"
     actions   = ["ssm:GetParameter"]
     resources = [for name in values(local.token_parameters) : "${local.parameter_arn_prefix}${name}"]
@@ -172,6 +177,7 @@ resource "aws_lambda_function" "backend" {
   environment {
     variables = {
       SNAPSHOT_BUCKET         = aws_s3_bucket.snapshots.id
+      BUILD_QUEUE_URL         = aws_sqs_queue.builds.url
       PREVIEW_TOKEN_PARAMETER = local.token_parameters.preview
       ADMIN_TOKEN_PARAMETER   = local.token_parameters.admin
       # Changing it replaces running instances, which read tokens at cold start.

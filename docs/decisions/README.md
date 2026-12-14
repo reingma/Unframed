@@ -19,6 +19,7 @@ rather than silently rewriting its history.
 - [0012: CloudFront edge on the Free plan](0012-cloudfront-edge-on-the-free-plan.md)
 - [0013: code deploys from GitHub Actions](0013-code-deploys-from-github-actions.md)
 - [0014: versioned S3 content bucket](0014-versioned-s3-content-bucket.md)
+- [0015: upload-triggered builds](0015-upload-triggered-builds.md)
 
 ## Engineering resources
 

@@ -106,8 +106,15 @@ jobs:
           aws-region: sa-east-1
       - name: Log in to public ECR for the Lambda Web Adapter image
         run: aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
-      - run: make update-go ENV=staging
-      - run: make queue-rebuild ENV=staging
+      # A release from before the build Lambda has one zip, which the
+      # artifact stores at its root, and no queue-rebuild target.
+      - name: Ship the Go zips and queue a rebuild
+        run: |
+          if [ -f backend/bin/bootstrap.zip ]; then
+            mkdir -p backend/bin/lambda && mv backend/bin/bootstrap.zip backend/bin/lambda/
+          fi
+          make update-go ENV=staging
+          if grep -q '^queue-rebuild:' Makefile; then make queue-rebuild ENV=staging; fi
       - run: make deploy-frontend ENV=staging
         env:
           DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
@@ -160,8 +167,15 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/unframed-production-deploy
           aws-region: sa-east-1
-      - run: make update-go ENV=production
-      - run: make queue-rebuild ENV=production
+      # A release from before the build Lambda has one zip, which the
+      # artifact stores at its root, and no queue-rebuild target.
+      - name: Ship the Go zips and queue a rebuild
+        run: |
+          if [ -f backend/bin/bootstrap.zip ]; then
+            mkdir -p backend/bin/lambda && mv backend/bin/bootstrap.zip backend/bin/lambda/
+          fi
+          make update-go ENV=production
+          if grep -q '^queue-rebuild:' Makefile; then make queue-rebuild ENV=production; fi
       # Finds staging's image, tags it production-<sha> and ships it.
       - run: make deploy-frontend ENV=production
         env:
